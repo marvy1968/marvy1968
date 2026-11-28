@@ -105,6 +105,43 @@ class T(unittest.TestCase):
         self.assertAlmostEqual(r["injury_pts"], -(6.0 + 0.8 * 0.25), places=9)
         self.assertAlmostEqual(r["power"], r["rating"] + r["coach_pts"] + r["injury_pts"], places=9)
 
+    def test_conference_gap_matches_a_manual_calculation(self):
+        o = self.o
+        R = pr.season_ratings(self.G.assign(date=pd.to_datetime(self.G["date"])))
+        d = o["conf_gap_detail"]
+        self.assertEqual(sorted(d["season"].unique()), [2022, 2023, 2024])   # last 3 COMPLETED seasons
+        for r in d.itertuples():
+            conf_of = self.teams[self.teams["season"] == r.season].set_index("team")["conference"]
+            mem = [t for t, c in conf_of.items() if c == r.conference]
+            self.assertAlmostEqual(r.gap, r.champ - R[r.season][mem].nsmallest(3).mean(), places=9)
+        self.assertAlmostEqual(o["conf_gap"].mean(), o["league_gap"], places=9)
+        self.assertAlmostEqual(o["conf_gap"]["Conf0"], d[d["conference"] == "Conf0"]["gap"].mean(), places=9)
+
+    def test_forced_conference_weight_is_applied_to_power(self):
+        o = pr.build(self.G, self.teams, self.champs, self.coaches, None, derive=True, conf_weight=0.5)
+        t = o["table"]
+        exp = 0.5 * (t["conference"].map(o["conf_gap"]) - o["league_gap"])
+        pd.testing.assert_series_equal(t["conf_pts"], exp, check_names=False)
+        self.assertTrue(o["conf_applied"])
+        self.assertTrue(np.allclose(t["power"], t["rating"] + t["coach_pts"] + t["injury_pts"] + t["conf_pts"]))
+
+    def test_conference_factor_off_by_default_with_too_few_conferences(self):
+        self.assertFalse(self.o["conf_applied"])
+        self.assertTrue((self.o["table"]["conf_pts"] == 0).all())
+        self.assertLess(self.o["conf_clusters"], 8)
+
+    def test_conference_factor_rarely_fires_when_there_is_no_real_effect(self):
+        fired = 0
+        for seed in range(6):
+            G, teams, champs, coaches, _ = synth(confs=10, per=10, seed=seed + 40)
+            o = pr.build(G, teams, champs, coaches, None, derive=True)
+            fired += int(o["conf_applied"])
+        self.assertLessEqual(fired, 1)
+
+    def test_report_shows_conference_gap_and_factor_status(self):
+        s = pr.format_report(self.o)
+        self.assertIn("Conference gap", s); self.assertIn("Conference-gap factor", s)
+
     def test_report_renders(self):
         s = pr.format_report(self.o)
         self.assertIn("National champion reference", s); self.assertIn("bottom-3 avg", s); self.assertIn("Worst 10", s)

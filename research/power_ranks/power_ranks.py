@@ -116,8 +116,58 @@ def derive_conference_champions(games: pd.DataFrame, teams: pd.DataFrame, rating
     return pd.DataFrame(rows)
 
 
+# ------------------------------------------------------------------------------------------------ conference gap
+def conf_gap_table(R, teams, champs, seasons):
+    """Per conference and completed season: champion rating minus the mean rating of that conference's bottom 3."""
+    rows = []
+    cc = champs[champs["kind"] == "conference"]
+    for s in seasons:
+        conf_of = teams[teams["season"] == s].set_index("team")["conference"]
+        for r in cc[cc["season"] == s].itertuples():
+            members = [t for t, c in conf_of.items() if c == r.conference and t in R[s].index]
+            if len(members) < 5 or r.team not in R[s].index:
+                continue
+            bottom = R[s][members].nsmallest(3).mean()
+            rows.append({"season": s, "conference": r.conference, "champ": R[s][r.team], "bottom3": bottom,
+                         "gap": R[s][r.team] - bottom})
+    df = pd.DataFrame(rows)
+    gap = df.groupby("conference")["gap"].mean() if len(df) else pd.Series(dtype=float)
+    return df, gap
+
+
+def fit_conf_weight(R, teams, champs, cur, n_champs=3):
+    """Does a conference's (champions - bottom-3) gap, from earlier seasons, predict its teams' NEXT-season rating beyond
+    each team's own prior rating?  OLS with conference-clustered SE. Returns (weight, t, n_clusters)."""
+    done = [s for s in sorted(R) if s < cur]
+    X, y, cl = [], [], []
+    for a, b in zip(done[:-1], done[1:]):
+        hist = [s for s in done if s <= a][-n_champs:]
+        _, gap = conf_gap_table(R, teams, champs, hist)
+        if len(gap) < 4:
+            continue
+        lg = gap.mean()
+        conf_b = teams[teams["season"] == b].set_index("team")["conference"]
+        for t in R[a].index.intersection(R[b].index):
+            c = conf_b.get(t)
+            if c in gap.index:
+                X.append([1.0, R[a][t], gap[c] - lg]); y.append(R[b][t]); cl.append(c)
+    if len(y) < 40:
+        return 0.0, 0.0, 0
+    X, y, cl = np.array(X), np.array(y), np.array(cl)
+    G = len(set(cl))
+    if G < 8:
+        return 0.0, 0.0, G
+    XtXi = np.linalg.inv(X.T @ X)
+    beta = XtXi @ X.T @ y
+    u = y - X @ beta
+    meat = sum(np.outer(X[cl == g].T @ u[cl == g], X[cl == g].T @ u[cl == g]) for g in set(cl))
+    V = XtXi @ meat @ XtXi * (G / (G - 1))
+    se = math.sqrt(max(V[2, 2], 1e-12))
+    return float(beta[2]), float(beta[2] / se), G
+
+
 # ------------------------------------------------------------------------------------------------ main build
-def build(games, teams, champions, coaches=None, injuries=None, n_champs=3, bottom_n=3, derive=False):
+def build(games, teams, champions, coaches=None, injuries=None, n_champs=3, bottom_n=3, derive=False, conf_weight=None):
     games = games.copy(); games["date"] = pd.to_datetime(games["date"])
     R = season_ratings(games)
     cur = max(R)
@@ -138,7 +188,18 @@ def build(games, teams, champions, coaches=None, injuries=None, n_champs=3, bott
     base["coach_pts"] = (base["coach_pct"].fillna(0.0) * coach_w)
     ip = injury_points(injuries)
     base["injury_pts"] = base["team"].map(ip).fillna(0.0) if len(ip) else 0.0
-    base["power"] = base["rating"] + base["coach_pts"] + base["injury_pts"]
+    # --- conference champion-vs-bottom gap (last n completed seasons), fitted weight guarded like the coach factor
+    done = [x for x in sorted(R) if x < cur]
+    gap_df, conf_gap = conf_gap_table(R, teams, champs, done[-n_champs:])
+    league_gap = float(conf_gap.mean()) if len(conf_gap) else float("nan")
+    if conf_weight is None:
+        gw, gt, gG = fit_conf_weight(R, teams, champs, cur, n_champs)
+        conf_w, conf_applied = (gw, True) if (abs(gt) >= 2.5 and gG >= 8) else (0.0, False)
+    else:
+        gw, gt, gG, conf_w, conf_applied = float(conf_weight), float("nan"), 0, float(conf_weight), conf_weight != 0
+    base["conf_gap"] = base["conference"].map(conf_gap)
+    base["conf_pts"] = (base["conf_gap"].fillna(league_gap) - league_gap).fillna(0.0) * conf_w
+    base["power"] = base["rating"] + base["coach_pts"] + base["injury_pts"] + base["conf_pts"]
     base = base.dropna(subset=["conference"])
     # --- references
     def champ_ref(kind, conf=None):
@@ -157,7 +218,9 @@ def build(games, teams, champions, coaches=None, injuries=None, n_champs=3, bott
     base["gap_vs_conf_ref"] = base.apply(lambda r: r["power"] - conf_ref[r["conference"]][0], axis=1)
     out = {"season": cur, "table": base.sort_values(["conference", "conf_rank"]).reset_index(drop=True),
            "national_ref": nat_ref, "national_list": nat_list, "conf_ref": conf_ref,
-           "coach_weight": cw, "coach_t": ct, "coach_applied": coach_w != 0.0}
+           "coach_weight": cw, "coach_t": ct, "coach_applied": coach_w != 0.0,
+           "conf_gap": conf_gap, "league_gap": league_gap, "conf_gap_detail": gap_df, "conf_weight": gw,
+           "conf_t": gt, "conf_clusters": gG, "conf_applied": bool(conf_applied)}
     bot = {}
     for c, g in base.groupby("conference"):
         b = g.nsmallest(bottom_n, "power")
@@ -173,14 +236,19 @@ def format_report(o: dict) -> str:
              f"{', '.join(f'{s} {t}' for s, t in o['national_list'])}): {o['national_ref']:+.1f}")
     L.append(f"Coach factor: fitted {o['coach_weight']:+.1f} pts per 1.0 shrunk win%, t={o['coach_t']:.1f} -> "
              + ("APPLIED" if o["coach_applied"] else "not applied (needs t >= 2.5 and a positive slope, or no data)"))
+    if len(o["conf_gap"]):
+        L.append(f"Conference gap = champion rating minus bottom-3 rating, last 3 completed seasons; league average {o['league_gap']:+.1f}")
+        L.append("  " + ", ".join(f"{c} {v:+.1f}" for c, v in o["conf_gap"].sort_values(ascending=False).items()))
+        tt = "set by you" if o["conf_t"] != o["conf_t"] else f"fitted {o['conf_weight']:+.2f} pts per point of gap, t={o['conf_t']:.1f}, {o['conf_clusters']} conferences"
+        L.append(f"  Conference-gap factor: {tt} -> " + ("APPLIED" if o["conf_applied"] else "not applied (needs |t| >= 2.5 across >= 8 conferences)"))
     t = o["table"]
     for conf, g in t.groupby("conference"):
         cref, clist = o["conf_ref"][conf]
         bavg, bnames = o["bottom"][conf]
         L += ["", f"== {conf} ==  conf-champ ref (last {len(clist)}) {cref:+.1f}   bottom-3 avg {bavg:+.1f} ({', '.join(bnames)})"]
-        L.append(f"{'#':>3} {'team':<24}{'power':>7}{'rating':>8}{'coach':>7}{'inj':>6}{'vs nat':>8}{'vs conf':>8}{'nat#':>6}")
+        L.append(f"{'#':>3} {'team':<24}{'power':>7}{'rating':>8}{'coach':>7}{'inj':>6}{'conf':>6}{'vs nat':>8}{'vs conf':>8}{'nat#':>6}")
         for r in g.itertuples():
-            L.append(f"{r.conf_rank:>3} {r.team:<24}{r.power:>7.1f}{r.rating:>8.1f}{r.coach_pts:>7.1f}{r.injury_pts:>6.1f}"
+            L.append(f"{r.conf_rank:>3} {r.team:<24}{r.power:>7.1f}{r.rating:>8.1f}{r.coach_pts:>7.1f}{r.injury_pts:>6.1f}{r.conf_pts:>6.1f}"
                      f"{r.gap_vs_national_ref:>+8.1f}{r.gap_vs_conf_ref:>+8.1f}{r.nat_rank:>6}")
     L += ["", "Worst 10 overall: " + ", ".join(f"{a} ({b}, {c:+.1f})" for a, b, c in o["worst_overall"])]
     return "\n".join(L)
@@ -191,6 +259,7 @@ def main():
     ap.add_argument("--dir", required=True, help="folder with games.csv teams.csv champions.csv [coaches.csv injuries.csv]")
     ap.add_argument("--n-champs", type=int, default=3)
     ap.add_argument("--derive-conf-champs", action="store_true", help="approximate conference champions by conf record")
+    ap.add_argument("--conf-weight", type=float, default=None, help="force the conference-gap weight (pts per point of gap); default: fit and apply only if significant")
     ap.add_argument("--out", default="power_ranks.csv")
     a = ap.parse_args()
     d = Path(a.dir)
@@ -198,7 +267,7 @@ def main():
     games, teams, champs = rd("games.csv"), rd("teams.csv"), rd("champions.csv")
     if games is None or teams is None or champs is None:
         raise SystemExit("need games.csv, teams.csv and champions.csv in --dir")
-    o = build(games, teams, champs, rd("coaches.csv"), rd("injuries.csv"), a.n_champs, derive=a.derive_conf_champs)
+    o = build(games, teams, champs, rd("coaches.csv"), rd("injuries.csv"), a.n_champs, derive=a.derive_conf_champs, conf_weight=a.conf_weight)
     o["table"].to_csv(a.out, index=False)
     print(format_report(o))
 
