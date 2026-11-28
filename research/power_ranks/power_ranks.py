@@ -237,7 +237,7 @@ def format_report(o: dict) -> str:
     L.append(f"Coach factor: fitted {o['coach_weight']:+.1f} pts per 1.0 shrunk win%, t={o['coach_t']:.1f} -> "
              + ("APPLIED" if o["coach_applied"] else "not applied (needs t >= 2.5 and a positive slope, or no data)"))
     if len(o["conf_gap"]):
-        L.append(f"Conference gap = champion rating minus bottom-3 rating, last 3 completed seasons; league average {o['league_gap']:+.1f}")
+        L.append(f"Conference gap = champion rating minus bottom-3 rating, average of the last {o['conf_gap_detail']['season'].nunique()} completed season(s) available; league average {o['league_gap']:+.1f}")
         L.append("  " + ", ".join(f"{c} {v:+.1f}" for c, v in o["conf_gap"].sort_values(ascending=False).items()))
         tt = "set by you" if o["conf_t"] != o["conf_t"] else f"fitted {o['conf_weight']:+.2f} pts per point of gap, t={o['conf_t']:.1f}, {o['conf_clusters']} conferences"
         L.append(f"  Conference-gap factor: {tt} -> " + ("APPLIED" if o["conf_applied"] else "not applied (needs |t| >= 2.5 across >= 8 conferences)"))
