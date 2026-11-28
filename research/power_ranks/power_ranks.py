@@ -116,6 +116,35 @@ def derive_conference_champions(games: pd.DataFrame, teams: pd.DataFrame, rating
     return pd.DataFrame(rows)
 
 
+# ------------------------------------------------------------------------------------------------ conference names
+_CONF_BASE = {"SEC": "Southeastern Conference", "Big Ten": "Big Ten Conference", "Mid-American": "Mid-American Conference",
+              "Mountain West": "Mountain West Conference", "Sun Belt": "Sun Belt Conference"}
+
+
+def canon_conference(name, season: int) -> str:
+    """Merge divisions into their conference ('SEC - West' -> 'Southeastern Conference'; Sun Belt East/West -> one
+    Sun Belt) so gaps are comparable across seasons. The 12-team Pac-12 of <=2023 is a different league from the
+    2024+ Pac-12 (2 teams, then 8 new ones), so it is kept apart as 'Pac-12 Conference (to 2023)'."""
+    if name is None or (isinstance(name, float) and math.isnan(name)) or str(name).strip() == "":
+        return name
+    base = str(name).strip().split(" - ")[0].strip()
+    base = _CONF_BASE.get(base, base)
+    if base == "Pac-12 Conference" and season <= 2023:
+        return "Pac-12 Conference (to 2023)"
+    return base
+
+
+def normalize_conferences(teams: pd.DataFrame, champs: pd.DataFrame | None = None):
+    t = teams.copy()
+    t["conference"] = [canon_conference(c, int(s)) for c, s in zip(t["conference"], t["season"])]
+    if champs is None:
+        return t
+    c = champs.copy()
+    if "conference" in c:
+        c["conference"] = [canon_conference(x, int(s)) for x, s in zip(c["conference"], c["season"])]
+    return t, c
+
+
 # ------------------------------------------------------------------------------------------------ conference gap
 def conf_gap_table(R, teams, champs, seasons):
     """Per conference and completed season: champion rating minus the mean rating of that conference's bottom 3."""
@@ -143,10 +172,11 @@ def fit_conf_weight(R, teams, champs, cur, n_champs=3):
     for a, b in zip(done[:-1], done[1:]):
         hist = [s for s in done if s <= a][-n_champs:]
         _, gap = conf_gap_table(R, teams, champs, hist)
+        conf_b = teams[teams["season"] == b].set_index("team")["conference"]
+        gap = gap[gap.index.isin(set(conf_b))]
         if len(gap) < 4:
             continue
         lg = gap.mean()
-        conf_b = teams[teams["season"] == b].set_index("team")["conference"]
         for t in R[a].index.intersection(R[b].index):
             c = conf_b.get(t)
             if c in gap.index:
@@ -191,7 +221,9 @@ def build(games, teams, champions, coaches=None, injuries=None, n_champs=3, bott
     # --- conference champion-vs-bottom gap (last n completed seasons), fitted weight guarded like the coach factor
     done = [x for x in sorted(R) if x < cur]
     gap_df, conf_gap = conf_gap_table(R, teams, champs, done[-n_champs:])
-    league_gap = float(conf_gap.mean()) if len(conf_gap) else float("nan")
+    cur_confs = set(teams[teams["season"] == cur]["conference"])
+    gap_now = conf_gap[conf_gap.index.isin(cur_confs)]
+    league_gap = float(gap_now.mean()) if len(gap_now) else float("nan")
     if conf_weight is None:
         gw, gt, gG = fit_conf_weight(R, teams, champs, cur, n_champs)
         conf_w, conf_applied = (gw, True) if (abs(gt) >= 2.5 and gG >= 8) else (0.0, False)
@@ -260,6 +292,7 @@ def main():
     ap.add_argument("--n-champs", type=int, default=3)
     ap.add_argument("--derive-conf-champs", action="store_true", help="approximate conference champions by conf record")
     ap.add_argument("--conf-weight", type=float, default=None, help="force the conference-gap weight (pts per point of gap); default: fit and apply only if significant")
+    ap.add_argument("--keep-divisions", action="store_true", help="do not merge divisions (SEC - West) into their conference")
     ap.add_argument("--out", default="power_ranks.csv")
     a = ap.parse_args()
     d = Path(a.dir)
@@ -267,6 +300,8 @@ def main():
     games, teams, champs = rd("games.csv"), rd("teams.csv"), rd("champions.csv")
     if games is None or teams is None or champs is None:
         raise SystemExit("need games.csv, teams.csv and champions.csv in --dir")
+    if not a.keep_divisions:
+        teams, champs = normalize_conferences(teams, champs)
     o = build(games, teams, champs, rd("coaches.csv"), rd("injuries.csv"), a.n_champs, derive=a.derive_conf_champs, conf_weight=a.conf_weight)
     o["table"].to_csv(a.out, index=False)
     print(format_report(o))

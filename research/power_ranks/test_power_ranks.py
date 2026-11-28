@@ -142,6 +142,26 @@ class T(unittest.TestCase):
         s = pr.format_report(self.o)
         self.assertIn("Conference gap", s); self.assertIn("Conference-gap factor", s)
 
+    def test_canonical_conference_names(self):
+        c = pr.canon_conference
+        self.assertEqual(c("SEC - West", 2023), "Southeastern Conference")
+        self.assertEqual(c("Southeastern Conference", 2025), "Southeastern Conference")
+        self.assertEqual(c("Big Ten - East", 2022), "Big Ten Conference")
+        self.assertEqual(c("Atlantic Coast Conference - Coastal", 2022), "Atlantic Coast Conference")
+        self.assertEqual(c("Sun Belt - West", 2024), "Sun Belt Conference")
+        self.assertEqual(c("Mid-American - East", 2023), "Mid-American Conference")
+        self.assertEqual(c("Mountain West - Mountain", 2022), "Mountain West Conference")
+        self.assertEqual(c("Pac-12 Conference", 2023), "Pac-12 Conference (to 2023)")
+        self.assertEqual(c("Pac-12 Conference", 2026), "Pac-12 Conference")
+        self.assertTrue(pd.isna(c(float("nan"), 2025)) or c(float("nan"), 2025) != c(float("nan"), 2025))
+
+    def test_normalize_conferences_applies_to_teams_and_champions(self):
+        t = pd.DataFrame({"season": [2023, 2024], "team": ["A", "A"], "conference": ["SEC - West", "Southeastern Conference"]})
+        ch = pd.DataFrame({"season": [2023], "kind": ["conference"], "team": ["A"], "conference": ["SEC - West"]})
+        t2, c2 = pr.normalize_conferences(t, ch)
+        self.assertEqual(set(t2["conference"]), {"Southeastern Conference"})
+        self.assertEqual(c2["conference"].iloc[0], "Southeastern Conference")
+
     def test_report_renders(self):
         s = pr.format_report(self.o)
         self.assertIn("National champion reference", s); self.assertIn("bottom-3 avg", s); self.assertIn("Worst 10", s)
