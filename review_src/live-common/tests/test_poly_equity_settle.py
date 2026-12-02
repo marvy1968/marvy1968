@@ -75,6 +75,54 @@ class Equity(unittest.TestCase):
         self.assertAlmostEqual(ad.equity(), 50.0)
 
 
+class FractionalPositions(unittest.TestCase):
+    # real 2026-12-01 payload shape: netPosition "0" while netPositionDecimal "-0.1500"
+    POS = {"frac_short": {"netPosition": "0", "netPositionDecimal": "-0.1500", "cost": {"value": "0.0690"}},
+           "frac_long": {"netPosition": "0", "netPositionDecimal": "0.0900", "cost": {"value": "0.0135"}},
+           "int_only": {"netPosition": "5", "cost": {"value": "2.50"}},
+           "int_neg_only": {"netPosition": "-2", "cost": {"value": "0.80"}},
+           "zero": {"netPosition": "0", "netPositionDecimal": "0.0000", "cost": {"value": "0.0000"}},
+           "zero_int": {"netPosition": "0", "cost": {"value": "0.0"}},
+           "blank_dec": {"netPosition": "3", "netPositionDecimal": "", "cost": {"value": "1.00"}},
+           "expired": {"netPosition": "0", "netPositionDecimal": "-0.3000", "expired": True, "cost": {"value": "0.1080"}}}
+
+    def test_net_position_rule(self):
+        self.assertAlmostEqual(PU.net_position(self.POS["frac_short"]), -0.15)
+        self.assertEqual(PU.net_position(self.POS["int_only"]), 5.0)
+        self.assertEqual(PU.net_position(self.POS["blank_dec"]), 3.0)
+        self.assertEqual(PU.net_position(self.POS["zero"]), 0.0); self.assertEqual(PU.net_position({}), 0.0)
+
+    def test_fractional_counted_integer_kept_zero_and_expired_excluded(self):
+        ad = PU.PolyAdapter(FakeClient({"buyingPower": 143.1493, "currentBalance": 143.6593}, self.POS))
+        pc = ad.positions_cost()
+        self.assertEqual(sorted(pc), ["blank_dec", "frac_long", "frac_short", "int_neg_only", "int_only"])
+        self.assertAlmostEqual(pc["frac_short"], 0.069); self.assertAlmostEqual(pc["int_neg_only"], 0.80)
+        self.assertAlmostEqual(ad.equity(), 143.1493 + 0.069 + 0.0135 + 2.50 + 0.80 + 1.00, places=4)
+
+    def test_reconcile_sees_fractional_position(self):
+        ad = PU.PolyAdapter(FakeClient({"buyingPower": 143.1493}, {"frac_short": self.POS["frac_short"]}))
+        tmp = tempfile.mkdtemp()
+        try:
+            with mock.patch.dict(os.environ, {"LIVE_ROOT_POLY": tmp}):
+                rep = LC.reconcile("poly", ad)
+            self.assertEqual(rep["unknown_positions"], ["frac_short"]); self.assertAlmostEqual(rep["equity"], 143.22, places=2)
+        finally:
+            shutil.rmtree(tmp)
+
+    def test_settle_sync_treats_fractional_as_still_open(self):
+        tmp = tempfile.mkdtemp(); os.makedirs(f"{tmp}/data")
+        try:
+            with mock.patch.dict(os.environ, {"LIVE_ROOT_POLY": tmp}):
+                with open(f"{tmp}/data/live_ledger.jsonl", "w") as f:
+                    f.write(json.dumps(order("O1", "frac_short", "short", 0.15, 0.069)) + "\n")
+                c = FakeClient({"buyingPower": 1.0}, {"frac_short": self.POS["frac_short"]})
+                out = PLO._settle_sync(PU.PolyAdapter(c))
+            self.assertEqual(out["still_open_on_exchange"], 1); self.assertEqual(out["written"], 0)
+            self.assertFalse(any(isinstance(x, tuple) for x in c.calls))   # no activities GET while it is open
+        finally:
+            shutil.rmtree(tmp)
+
+
 class FeePnl(unittest.TestCase):
     def test_short_win_with_fee(self):
         # Derik Queen NOT 2+ STL (exchange 2026-12-01): 1.07 short, cost .1484 incl .01 fee, realized .9316

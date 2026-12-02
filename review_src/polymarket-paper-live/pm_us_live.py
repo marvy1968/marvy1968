@@ -32,6 +32,13 @@ def _f(x, d=0.0):
         return d
 
 
+def net_position(p):
+    """Signed position size. Exchange payload: netPositionDecimal ("-0.1500") is exact; netPosition is an integer string
+    that reads "0" for fractional fills (<1 contract). Use the decimal field, fall back to the integer one (2026-12-01)."""
+    v = (p or {}).get("netPositionDecimal")
+    return _f(v) if v not in (None, "") else _f((p or {}).get("netPosition"))
+
+
 def make_client(key_id=None, secret=None, **kw):
     if "/opt/live-common" not in sys.path: sys.path.insert(0, "/opt/live-common")
     import livecore as LC
@@ -149,7 +156,7 @@ class PolyAdapter:
         for _ in range(10):
             d = self.c.portfolio.positions(dict(limit=100, **({"cursor": cur} if cur else {}))) or {}
             for slug, p in (d.get("positions") or {}).items():
-                if p.get("expired") or _f(p.get("netPosition")) == 0: continue
+                if p.get("expired") or net_position(p) == 0: continue
                 out[slug] = abs(_f(p.get("cost")))
             cur = d.get("nextCursor")
             if d.get("eof") or not cur: break
@@ -344,8 +351,7 @@ _RES_SIDE = {"POSITION_RESOLUTION_SIDE_LONG": "long", "POSITION_RESOLUTION_SIDE_
 
 
 def _qty(pos):
-    v = (pos or {}).get("netPositionDecimal")
-    return _f(v) if v not in (None, "") else _f((pos or {}).get("netPosition"))
+    return net_position(pos)
 
 
 def filled_orders_by_market(rows):
