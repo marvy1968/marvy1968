@@ -198,15 +198,17 @@ WNBA = WNBAStats(key="wnba", name="WNBA", simulate=_wnba_sim,
                  halflife=10, chunk_days=14, first_season=2010, has_lines=False,
                  experts=ExpertConfig(rf_min_leaf=25, rf_trees=150))
 
+# One job for both college forests. They share make_forest; n_jobs=-1 on the
+# ~74k-row NCAAB frame was OOM-killed on the 4 GiB VM (2026-12-01).
 NCAAB = CollegeBasketballStats(key="ncaab", name="NCAA Men's Basketball", simulate=_sim_for(basketball.NCAAM),
                                rating_params=RatingParams(multiplicative=False, home_adv=3.0, shrink=4, half_life_days=75, mov_cap=25),
                                halflife=8, chunk_days=14, first_season=2012, has_lines=False, adjust_schedule=True,
-                               experts=ExpertConfig(rf_min_leaf=40, rf_trees=120))
+                               experts=ExpertConfig(rf_min_leaf=40, rf_trees=120, rf_n_jobs=1))
 NCAAB.league = "mens_college_basketball"
 NCAAW = CollegeBasketballStats(key="ncaaw", name="NCAA Women's Basketball", simulate=_sim_for(basketball.NCAAW),
                                rating_params=RatingParams(multiplicative=False, home_adv=3.0, shrink=4, half_life_days=75, mov_cap=25),
                                halflife=8, chunk_days=14, first_season=2012, has_lines=False, adjust_schedule=True,
-                               experts=ExpertConfig(rf_min_leaf=40, rf_trees=120))
+                               experts=ExpertConfig(rf_min_leaf=40, rf_trees=120, rf_n_jobs=1))
 NCAAW.league = "womens_college_basketball"
 NCAAB.espn_path = "basketball/mens-college-basketball?groups=50"
 NCAAW.espn_path = "basketball/womens-college-basketball?groups=50"
