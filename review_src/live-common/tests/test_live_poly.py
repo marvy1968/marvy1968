@@ -64,7 +64,7 @@ class T(unittest.TestCase):
                                           ("GET", "/v1/portfolio/positions"): {"positions": {"a": {"netPosition": "5", "cost": {"value": "2.50"}}, "b": {"netPosition": "0"}}, "eof": True},
                                           ("GET", "/v1/markets/nba-z/bbo"): {"marketData": {"state": "MARKET_STATE_OPEN", "bestBid": {"value": "0.38"}, "bestAsk": {"value": "0.41"}}},
                                           ("POST", "/v1/orders/open/cancel"): {"canceledOrderIds": ["x"]}}))
-        self.assertEqual(ad.cash(), 470.0); self.assertEqual(ad.positions_cost(), {"a": 2.5}); self.assertEqual(ad.equity(), 482.5)
+        self.assertEqual(ad.cash(), 470.0); self.assertEqual(ad.positions_cost(), {"a": 2.5}); self.assertEqual(ad.equity(), 472.5)   # buyingPower + positions cost (2026-12-01), not currentBalance
         self.assertTrue(ad.quote_ok({"market": "nba-z", "side": "long", "price": 0.41})[0]); self.assertFalse(ad.quote_ok({"market": "nba-z", "side": "long", "price": 0.40})[0])
         self.assertTrue(ad.quote_ok({"market": "nba-z", "side": "short", "price": 0.62})[0]); self.assertFalse(ad.quote_ok({"market": "nba-z", "side": "short", "price": 0.61})[0])
         self.assertEqual(ad.cancel_all(), ["x"])
