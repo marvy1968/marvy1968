@@ -156,8 +156,28 @@ class PolyAdapter:
         return out
 
     def equity(self, cash=None):
-        b = self._bal(); bal = _f(b.get("currentBalance"), cash if cash is not None else 0.0)
-        return bal + sum(self.positions_cost().values())
+        """buyingPower + open positions at cost: the same formula as livecore.reconcile (2026-12-01 Marvin).
+        currentBalance is NOT used: it includes ~$1 of collateral per open short (NOT) contract, which inflated
+        equity and the stored peak. `cash` is the adapter.cash() value the caller already read (buyingPower)."""
+        c = float(self.cash()) if cash is None else float(cash)
+        return c + sum(self.positions_cost().values())
+
+    def position_resolutions(self, want=None, max_pages=5):
+        """Read-only GET /v1/portfolio/activities (POSITION_RESOLUTION), newest first. Returns positionResolution dicts.
+        Stops early once every slug in `want` has been seen."""
+        out, seen, cur = [], set(), None
+        for _ in range(max_pages):
+            q = dict(limit=100, types=["ACTIVITY_TYPE_POSITION_RESOLUTION"], sortOrder="SORT_ORDER_DESCENDING")
+            if cur: q["cursor"] = cur
+            d = self.c.portfolio.activities(q) or {}
+            for a in d.get("activities") or []:
+                pr = a.get("positionResolution") or {}
+                if pr.get("marketSlug"):
+                    out.append(pr); seen.add(pr["marketSlug"])
+            if want is not None and set(want) <= seen: break
+            cur = d.get("nextCursor")
+            if d.get("eof") or not cur: break
+        return out
 
     def fee(self, p):
         """Per-contract taker fee (exact). Used for sizing."""
@@ -315,3 +335,97 @@ class PolyAdapter:
 
     def cancel_all(self):
         return (self.c.orders.cancel_all() or {}).get("canceledOrderIds")
+
+
+# ---- settle rows from exchange position resolutions (2026-12-01 Marvin). Append-only; never rewrites order rows. ----
+SETTLE_EV = "settle"
+SETTLE_SRC = "exchange_position_resolution"
+_RES_SIDE = {"POSITION_RESOLUTION_SIDE_LONG": "long", "POSITION_RESOLUTION_SIDE_SHORT": "short"}
+
+
+def _qty(pos):
+    v = (pos or {}).get("netPositionDecimal")
+    return _f(v) if v not in (None, "") else _f((pos or {}).get("netPosition"))
+
+
+def filled_orders_by_market(rows):
+    """ev=order rows with filled > 0 that are final (not resting), grouped by market slug."""
+    out = {}
+    for r in rows:
+        if r.get("ev") == "order" and r.get("market") and r.get("status") != "resting" and _f(r.get("filled")) > 0:
+            out.setdefault(r["market"], []).append(r)
+    return out
+
+
+def settled_markets(rows):
+    """slug -> settle_id for markets that already have a settle row."""
+    return {r.get("market_slug"): r.get("settle_id") for r in rows if r.get("ev") == SETTLE_EV and r.get("market_slug")}
+
+
+def pending_settle_markets(rows):
+    """Markets with final filled live orders and no settle row yet."""
+    done = settled_markets(rows); resting = {r.get("market") for r in rows if r.get("ev") == "order" and r.get("status") == "resting"}
+    return sorted(m for m in filled_orders_by_market(rows) if m not in done and m not in resting)
+
+
+def parse_resolution(pr):
+    """positionResolution -> money facts. cost = exchange cost incl. fees; pnl = payout - cost (net of fees)."""
+    b, a = pr.get("beforePosition") or {}, pr.get("afterPosition") or {}
+    net = _qty(b)
+    cost = abs(_f(b.get("cost")))
+    fees = abs(_f(b.get("fees")))
+    base = _f(b.get("baseCost"), None)
+    base = abs(base) if base is not None else round(cost - fees, 4)
+    realized = _f(a.get("realized")) - _f(b.get("realized"))
+    payout = round(realized + base, 4)
+    return {"slug": pr.get("marketSlug"), "qty": round(abs(net), 4), "our_side": "short" if net < 0 else ("long" if net > 0 else None),
+            "resolved_side": _RES_SIDE.get(pr.get("side")), "exch_cost": round(cost, 4), "exch_fees": round(fees, 4),
+            "exch_base_cost": round(base, 4), "exch_realized": round(realized, 4), "payout": payout,
+            "pnl": round(payout - cost, 4), "resolved_ts": pr.get("updateTime")}
+
+
+def build_settle_rows(rows, resolutions, only=None, backfill=False, qty_tol=0.011):
+    """Pure. Returns (new_settle_rows, skipped[{market, why}]). Idempotent: markets that already have a settle row,
+    or whose order ids already appear in one, are never settled again. Ambiguous resolutions are skipped, not guessed."""
+    orders = filled_orders_by_market(rows)
+    done = settled_markets(rows)
+    done_oids = {o for r in rows if r.get("ev") == SETTLE_EV for o in (r.get("order_ids") or [])}
+    by_slug = {}
+    for pr in resolutions:
+        by_slug.setdefault(pr.get("marketSlug"), []).append(pr)
+    new, skipped = [], []
+    for slug in sorted(by_slug):
+        if slug not in orders or slug in done or (only is not None and slug not in only):
+            continue
+        ords = orders[slug]
+        oids = [o.get("order_id") for o in ords if o.get("order_id")]
+        if any(o in done_oids for o in oids):
+            continue
+        def skip(why): skipped.append({"market": slug, "why": why})
+        prs = by_slug[slug]
+        if len({p.get("updateTime") for p in prs}) > 1:
+            skip(f"{len(prs)} resolutions"); continue
+        f = parse_resolution(prs[0])
+        sides = {o.get("side") for o in ords}
+        led_qty = round(sum(_f(o.get("filled")) for o in ords), 4)
+        if f["resolved_side"] is None:
+            skip(f"resolution side {prs[0].get('side')}"); continue
+        if f["our_side"] is None or f["qty"] <= 0:
+            skip("no exchange position before resolution"); continue
+        if sides != {f["our_side"]}:
+            skip(f"ledger side {sorted(map(str, sides))} != exchange {f['our_side']}"); continue
+        if abs(led_qty - f["qty"]) > qty_tol:
+            skip(f"qty ledger {led_qty} != exchange {f['qty']}"); continue
+        win = f["resolved_side"] == f["our_side"]
+        expect = f["qty"] if win else 0.0
+        if abs(f["payout"] - expect) > max(0.02, 0.01 * f["qty"]):
+            skip(f"payout {f['payout']} != expected {expect}"); continue
+        new.append({"ev": SETTLE_EV, "settle_id": f"poly-res:{slug}:{f['resolved_ts']}", "market_slug": slug,
+                    "order_ids": oids, "lane": ords[0].get("lane"), "our_side": f["our_side"], "resolved_side": f["resolved_side"],
+                    "result": "win" if win else "loss", "qty": f["qty"], "ledger_filled": led_qty,
+                    "exch_cost": f["exch_cost"], "exch_fees": f["exch_fees"], "exch_base_cost": f["exch_base_cost"],
+                    "ledger_est_cost": round(sum(_f(o.get("est_cost")) for o in ords), 4),
+                    "payout": f["payout"], "pnl": f["pnl"], "exch_realized": f["exch_realized"],
+                    "resolved_ts": f["resolved_ts"], "source": SETTLE_SRC, "backfill": bool(backfill)})
+        done[slug] = new[-1]["settle_id"]; done_oids.update(oids)
+    return new, skipped
