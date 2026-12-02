@@ -29,6 +29,9 @@ class ExpertConfig:
     rf_min_leaf: int = 25
     rf_max_features: float = 0.2
     rf_max_depth: int | None = 12
+    # -1 is the previous "use every core" setting. NCAAB/NCAAW set 1: parallel
+    # workers on the D1 frame were OOM-killed on a 4 GiB box (2026-12-01).
+    rf_n_jobs: int = -1
     weights: tuple[float, float, float] = (1.0, 1.0, 1.0)  # formula, forest, ratings
     min_train_rows: int = 400
     refit_days: int = 28  # stat models are refit this often; features and ratings update every chunk
@@ -42,7 +45,7 @@ def make_formula():
 def make_forest(cfg: ExpertConfig, seed: int = 0):
     return make_pipeline(SimpleImputer(strategy="median"), RandomForestRegressor(
         n_estimators=cfg.rf_trees, min_samples_leaf=cfg.rf_min_leaf, max_features=cfg.rf_max_features,
-        max_depth=cfg.rf_max_depth, n_jobs=-1, random_state=seed))
+        max_depth=cfg.rf_max_depth, n_jobs=cfg.rf_n_jobs, random_state=seed))
 
 
 @dataclass

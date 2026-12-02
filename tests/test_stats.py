@@ -7,7 +7,7 @@ import pandas as pd
 from marv.models import Game, Pick, Prediction
 from marv.ratings import RatingParams
 from marv.stats.backtest import PickRules, accuracy_by_confidence, score, to_games
-from marv.stats.experts import ExpertConfig, ExpertPanel
+from marv.stats.experts import ExpertConfig, ExpertPanel, make_forest
 from marv.stats.features import build_features, feature_columns
 from marv.stats.live import StatsProjection, StatsRules, add_upcoming
 from marv.stats.mlb import parse_gamelog
@@ -106,6 +106,56 @@ class ExpertTest(unittest.TestCase):
         self.assertGreater(res["ml_acc"], 0.6)  # skill is real in the toy league
         self.assertIn("ou_acc", res)
         self.assertFalse(accuracy_by_confidence(g).empty)
+
+    def test_n_jobs_1_matches_the_previous_parallel_forest(self):
+        """Same seed and hyperparameters: one job fits the same forest as n_jobs=-1.
+
+        Parallel predict adds tree outputs in completion order, so it can move by
+        a rounding ulp and is not repeatable. The fitted trees are. Predicting
+        both forests on one job is an exact match, and a one-job fit is repeatable.
+        """
+        rng = np.random.default_rng(0)
+        X = rng.normal(size=(160, 6))
+        y = 2 * X[:, 0] - X[:, 1] + rng.normal(size=160)
+        X = X.copy()
+        X.ravel()[::13] = np.nan
+        Xte = rng.normal(size=(25, 6))
+        common = dict(rf_trees=25, rf_min_leaf=4, rf_max_features=0.2, rf_max_depth=8)
+        one = make_forest(ExpertConfig(**common, rf_n_jobs=1), seed=7).fit(X, y)
+        again = make_forest(ExpertConfig(**common, rf_n_jobs=1), seed=7).fit(X, y)
+        parallel = make_forest(ExpertConfig(**common, rf_n_jobs=-1), seed=7).fit(X, y)
+        rf, other = one[-1], parallel[-1]
+        self.assertEqual(rf.n_jobs, 1)
+        self.assertEqual(other.n_jobs, -1)
+        self.assertEqual((rf.n_estimators, rf.max_depth, rf.max_features, rf.min_samples_leaf, rf.random_state),
+                         (25, 8, 0.2, 4, 7))
+        np.testing.assert_array_equal(one.predict(Xte), again.predict(Xte))
+        np.testing.assert_array_equal(rf.feature_importances_, other.feature_importances_)
+        other.n_jobs = 1
+        np.testing.assert_array_equal(one.predict(Xte), parallel.predict(Xte))
+
+    def test_college_basketball_forests_use_one_job(self):
+        from marv.stats.basketball import NBA, NCAAB, NCAAW, WNBA
+        from marv.stats.nfl import NFL
+        self.assertEqual(NCAAB.experts.rf_n_jobs, 1)
+        self.assertEqual(NCAAW.experts.rf_n_jobs, 1)
+        for module in (NBA, WNBA, NFL):
+            self.assertEqual(module.experts.rf_n_jobs, -1)
+        forest = make_forest(NCAAB.experts, seed=0)[-1]
+        self.assertEqual(forest.n_jobs, 1)
+        self.assertEqual((forest.n_estimators, forest.max_depth, forest.max_features,
+                          forest.min_samples_leaf, forest.random_state),
+                         (120, 12, 0.2, 40, 0))
+        women = make_forest(NCAAW.experts, seed=0)[-1]
+        self.assertEqual(women.n_jobs, 1)
+        self.assertEqual(women.get_params(), forest.get_params())
+        train = pd.DataFrame({"x": np.arange(8, dtype=float),
+                              "points": [60, 70, 65, 72, 68, 75, 71, 77], "gp_all": 5})
+        panel = ExpertPanel(NCAAB.experts, ["x"],
+                            RatingParams(multiplicative=False, home_adv=3.0)).fit_models(train)
+        self.assertEqual(panel.forest[-1].n_jobs, 1)
+        pred = panel.forest.predict(np.array([[2.0], [6.0]]))
+        self.assertEqual(pred.shape, (2,))
 
 
 class LiveTest(unittest.TestCase):
