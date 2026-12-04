@@ -47,3 +47,10 @@ Jan 18 - May 24 2026.
 Together with the holdout (v3 both sides >= 8c: +6.1% on 2,939 bets, 132 games), this rule is positive on two samples
 it was not tuned on. Still open: fill size (each bet is one contract at the displayed price; book depth is unknown) and
 the live forward test from 2026-11-07.
+
+## Placebo checks (2026-12-04, after the Dec 4 pacer briefing; research/prop_pacer/placebo.py)
+
+Same quotes, filters, fee and 8c rule; 500 runs each. Unseen 2025-26: actual +10.2%; shuffled model median -8.5%,
+mid + reshuffled gaps median -6.6%; neither beat the actual in any run. 2026-27 holdout: actual +6.1%; shuffled
+median -10.1%, reshuffled gaps median -7.0%; neither beat the actual in any run. Buying every tradeable contract with
+no model loses in every price band. The v3 profit is not a cheap-contract harvest. Open: walked-book fills, latency, forward data.

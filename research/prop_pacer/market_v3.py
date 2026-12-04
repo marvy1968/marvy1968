@@ -198,6 +198,7 @@ def main(snap: str, dev_path: str, *rest: str) -> None:
             (out_dir / "unseen_rule.txt").write_text(msg + "\n")
             q.to_parquet(out_dir / "unseen_rows.parquet")  # for robustness checks (descriptive, not new tests)
             return
+        h.to_parquet(out_dir / "holdout_rows.parquet")  # for placebo checks
         parts.append(("HOLDOUT 2026-27", h))
     for name, part in parts:
         q = part[part["tight"] & part["fresh"]]
