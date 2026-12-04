@@ -91,7 +91,10 @@ def _minutes(g: pd.DataFrame, team_of: dict, league: str = "nba") -> pd.DataFram
     return pd.DataFrame(out, columns=["player", "period", "sec", "on_end"])
 
 
-def game_rows(g: pd.DataFrame, league: str = "nba") -> list[dict]:
+def game_rows(g: pd.DataFrame, league: str = "nba", live: bool = False) -> list[dict]:
+    """live=True (in-game use): also returns a break whose next period has not started yet, once ESPN has logged the
+    period's "End Period" play; break_end is then None and the *_final columns hold the totals so far.
+    live=False (default, the backtest) is unchanged."""
     n_reg, plen, _, foul_out = LEAGUES[league]
     g = g.sort_values("game_play_number").reset_index(drop=True)
     for c in ("athlete_id_3", "athlete_name_2"):
@@ -102,7 +105,7 @@ def game_rows(g: pd.DataFrame, league: str = "nba") -> list[dict]:
         g["points_attempted"] = np.where(~g["shooting_play"].fillna(False).astype(bool), 0,
                                          np.where(t.str.contains("Free Throw"), 1,
                                                   np.where(t.str.contains("Three Point"), 3, 2)))
-    if g["period_number"].max() < n_reg:
+    if g["period_number"].max() < n_reg and not live:
         return []
     home, away = g["home_team_id"].iloc[0], g["away_team_id"].iloc[0]
     ev = _events(g)
@@ -144,8 +147,11 @@ def game_rows(g: pd.DataFrame, league: str = "nba") -> list[dict]:
             "periods": int(g["period_number"].max()), "league": league, "game_min": n_reg * plen / 60,
             "foul_out": foul_out,
             "final_home": float(ends["hs"].iloc[-1]), "final_away": float(ends["as_"].iloc[-1])}
+    ended = set(g.loc[g["type_text"] == "End Period", "period_number"]) if live else set()
     for k in range(1, n_reg):
-        if k + 1 not in ends.index:
+        if k + 1 not in ends.index and k not in ended:
+            continue
+        if k not in ends.index:
             continue
         so = ev[ev["period"] <= k].pivot_table(index="player", columns="stat", values="val", aggfunc="sum")
         so = so.reindex(players).fillna(0)
@@ -164,7 +170,8 @@ def game_rows(g: pd.DataFrame, league: str = "nba") -> list[dict]:
                    "tposs_sf": float(sum(tposs.get((t, q), 0) for q in range(1, k + 1))),
                    "oposs_sf": float(sum(tposs.get((opp, q), 0) for q in range(1, k + 1))),
                    "margin": (hs - as_) * (1 if is_home else -1),
-                   "break_start": ends.loc[k, "last_wall"], "break_end": ends.loc[k + 1, "first_wall"]}
+                   "break_start": ends.loc[k, "last_wall"],
+                   "break_end": ends.loc[k + 1, "first_wall"] if k + 1 in ends.index else None}
             for s in STATS:
                 row[f"{s}_sf"] = float(so.loc[p].get(s, 0.0))
                 row[f"{s}_final"] = float(final.loc[p].get(s, 0.0))
