@@ -31,6 +31,8 @@ Nov 7 - Dec 1 2026, 6,358 bets, **-1.6%** (90% range -4.5% .. +1.1%).
   Odds API key).
 - **In-game edge gate** for any pacer: blend with the market price at a weight measured from the pacer's own results
   (Benter), tight fresh quotes only, longshot guard, fee-aware edge, a placebo twin on every decision, dose-response report.
+- **Gate weight 0.474** (how much v3 counts next to the Kalshi price) was fitted only on 2025-26 games (3,146 tradeable
+  fresh quotes, Jan 17 - Jun 2026). It shares no games with the 2026-27 results below or the Dec 2+ test.
 - **v3 + gate on real Kalshi data (games already used, so not a clean test):** Nov 7 - Dec 1, where raw v3 lost −1.6%:
   **+0.1% on 1,929 bets** vs its placebo −2.9%; by edge size 5-8¢ −1.6%, 8-12¢ **+4.8%** (397), ≥ 12¢ **+8.1%** (108).
   Oct 20 - Nov 6: +6.9% on 856 bets (placebo −0.6%). Promising, not proven.
