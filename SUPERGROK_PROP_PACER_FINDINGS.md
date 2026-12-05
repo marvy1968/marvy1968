@@ -15,14 +15,13 @@ breaks. Built and tested November 6-7, 2026. Code and full tables: `research/pro
 
 ## Bottom line
 
-**One rule has positive expectancy on two samples it was not tuned on**: **v3 (Kalshi pregame ladder anchor + minutes
-model), both sides, buy when the edge is at least 8¢ after fee, tradeable fresh quotes only.**
-- Pre-registered test on 153 unseen 2025-26 games: **456 bets, +10.2%, 90% range +1.2% .. +19.4%, P(ROI>0) 97%**
-- 2026-27 holdout (where the 8¢ cutoff was first seen): 2,939 bets, +6.1%, range +1.3% .. +10.8%
-- Survives double fees (+11.4%) and a 1¢ worse fill on every bet (+11.6%). The profit is mostly NO bets (+18.5%).
-
-The first pre-registered rule (minutes model, NO only, ≥ 6¢) broke even on the holdout. Not yet tested: order-book depth
-(results assume one contract at the displayed price) and the live forward test from Nov 7, 2026.
+**No positive expectancy.** The one rule that passed two out-of-sample tests (v3: Kalshi pregame ladder anchor +
+minutes model, both sides, edge >= 8c after fee) then **failed its pre-registered forward test**: 179 NBA games
+Nov 7 - Dec 1 2026, 6,358 bets, **-1.6%** (90% range -4.5% .. +1.1%).
+- Earlier: 153 unseen 2025-26 games +10.2% (456 bets); 2026-27 Oct 20 - Nov 6 +6.1% (2,939 bets); placebos never beat it.
+- Why it stopped working: Kalshi NBA props became far more liquid (tradeable quotes per game 29 -> 366, median gap
+  5c -> 2c) and Kalshi's own price now out-scores the model. The model still beats placebos (it has information) but
+  not the price after fees.
 
 ---
 

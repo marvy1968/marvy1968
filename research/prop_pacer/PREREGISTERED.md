@@ -54,3 +54,19 @@ Same quotes, filters, fee and 8c rule; 500 runs each. Unseen 2025-26: actual +10
 mid + reshuffled gaps median -6.6%; neither beat the actual in any run. 2026-27 holdout: actual +6.1%; shuffled
 median -10.1%, reshuffled gaps median -7.0%; neither beat the actual in any run. Buying every tradeable contract with
 no model loses in every price band. The v3 profit is not a cheap-contract harvest. Open: walked-book fills, latency, forward data.
+
+## Forward test result (scored once, 2026-12-05): FAILED
+
+Rule as written on 2026-11-07 (v3, both sides, edge >= 8c, same filters), all 179 NBA games Nov 7 - Dec 1 2026
+(sportsdataverse play-by-play to Dec 1; Kalshi prices via the batch endpoint): 65,583 tradeable fresh quotes,
+**6,358 bets, ROI -1.6%, game-bootstrap 90% range -4.5% .. +1.1%, P(ROI > 0) 17%. Not positive -> FAILED.**
+
+Placebos on the same games: shuffled model median -8.1%, noise around the price median -5.4%; neither beat v3 in any
+of 500 runs. The model still carries information, but not enough to beat the price after fees.
+
+Why (descriptive): the market changed. Tradeable quotes per game 29 (2025-26) -> 241 (Oct 20-Nov 6) -> 366 (Nov 7-
+Dec 1); median bid/ask gap 5c -> 4c -> 2c. Kalshi's mid out-scores v3 on Brier in every period (forward: 0.1380 vs
+0.1407). The edge-size dose response is gone (8c -1.6%, 10c -1.9%, 12c -2.8%, 15c -1.1%, 20c -0.3%). Weekly ROI:
+-6.1%, -6.6%, +2.7%, -0.9%, +5.6%. No post-hoc slice is adopted.
+
+Conclusion: v3 has no demonstrated edge on the current Kalshi NBA prop market. It is not promoted and not re-tuned.
