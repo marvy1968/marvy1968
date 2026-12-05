@@ -797,6 +797,21 @@ def cmd_exchange(s: Settings, args) -> int:
     return 0
 
 
+def cmd_edge(s: Settings, args) -> int:
+    """Edge modules (paper): `pregame` = sharp-consensus scan of Kalshi / Polymarket game winners."""
+    from .edge import run_pregame as RP
+    if not s.odds_api_key:
+        print("Set ODDS_API_KEY first.")
+        return 1
+    recs = RP.scan(s, args.sport, args.hours, dry_run=args.dry_run)
+    for r in recs:
+        print(f"{r['decision']:5s} {r['venue']:10s} {r.get('team', ''):24s} ask {r.get('ask')} fair {r.get('fair')} "
+              f"edge {r.get('edge')} {r.get('reason', '')}")
+    if args.send and not args.dry_run and any(r["decision"] != "skip" for r in recs):
+        send_message(s.telegram_bot_token, s.telegram_chat_id, RP.text(recs))
+    return 0
+
+
 def cmd_grade_prop(s: Settings, args) -> int:
     """Marv's probability and grade for one NFL player prop (form-only second opinion)."""
     from . import propgrade
@@ -1111,6 +1126,12 @@ def main(argv: list[str] | None = None) -> int:
     nt.add_argument("--mirror", action="store_true", help="also send to the mirror chat (MIRROR_BOT_TOKEN)")
     lpp = sub.add_parser("live-props-probe", help="check live in-game prop lines + ESPN box score during an NFL game")
     lpp.add_argument("--books", default="bovada,draftkings,fanduel,betmgm")
+    edg = sub.add_parser("edge", help="edge modules (paper): pregame sharp-consensus scan")
+    edg.add_argument("action", choices=["pregame"])
+    edg.add_argument("--sport", default="nba", choices=["nba", "ncaab", "ncaaw", "nfl", "cfb", "nhl"])
+    edg.add_argument("--hours", type=float, default=24)
+    edg.add_argument("--dry-run", action="store_true")
+    edg.add_argument("--send", action="store_true", help="also send the paper card to Telegram")
     exa = sub.add_parser("exchange", help="Kalshi / Polymarket in-game basketball paper trader")
     exa.add_argument("action", choices=["report", "prices", "scan"])
     exa.add_argument("--sport", default="nba", choices=["all", "nba", "ncaab", "ncaaw"])
@@ -1166,7 +1187,7 @@ def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     s = Settings.from_env()
     handler = {"run": cmd_run, "backtest": cmd_backtest, "results": cmd_results,
-               "stats-backtest": cmd_stats_backtest, "h2h-backtest": cmd_h2h_backtest, "props": cmd_props, "props-backtest": cmd_props_backtest, "ingame": cmd_ingame, "edges": cmd_edges, "gaps": cmd_gaps, "talent-dump": cmd_talent_dump, "situational": cmd_situational, "check": cmd_check, "overlay": cmd_overlay, "report": cmd_report, "live": cmd_live, "probe-ewl": cmd_probe_ewl, "live-probe": cmd_live_probe, "injuries": cmd_injuries, "mirror-status": cmd_mirror_status, "grade-prop": cmd_grade_prop, "live-props-probe": cmd_live_props_probe, "live-props": cmd_live_props, "exchange": cmd_exchange, "notify": cmd_notify, "serve": cmd_serve, "test-telegram": cmd_test_telegram, "get-chat-id": cmd_get_chat_id, "sports": cmd_sports, "soccer": cmd_soccer}
+               "stats-backtest": cmd_stats_backtest, "h2h-backtest": cmd_h2h_backtest, "props": cmd_props, "props-backtest": cmd_props_backtest, "ingame": cmd_ingame, "edges": cmd_edges, "gaps": cmd_gaps, "talent-dump": cmd_talent_dump, "situational": cmd_situational, "check": cmd_check, "overlay": cmd_overlay, "report": cmd_report, "live": cmd_live, "probe-ewl": cmd_probe_ewl, "live-probe": cmd_live_probe, "injuries": cmd_injuries, "mirror-status": cmd_mirror_status, "grade-prop": cmd_grade_prop, "live-props-probe": cmd_live_props_probe, "live-props": cmd_live_props, "exchange": cmd_exchange, "edge": cmd_edge, "notify": cmd_notify, "serve": cmd_serve, "test-telegram": cmd_test_telegram, "get-chat-id": cmd_get_chat_id, "sports": cmd_sports, "soccer": cmd_soccer}
     try:
         return handler[args.command](s, args)
     except Exception:

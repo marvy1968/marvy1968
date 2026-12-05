@@ -70,3 +70,12 @@ Dec 1); median bid/ask gap 5c -> 4c -> 2c. Kalshi's mid out-scores v3 on Brier i
 -6.1%, -6.6%, +2.7%, -0.9%, +5.6%. No post-hoc slice is adopted.
 
 Conclusion: v3 has no demonstrated edge on the current Kalshi NBA prop market. It is not promoted and not re-tuned.
+
+## Next test: v3 + the in-game edge gate, on games after Dec 1 2026 (written 2026-12-05, before that data is fetched)
+
+Rule (`research/prop_pacer/v3_gated.py`, `marv/edge/ingame.py` GateConfig(weight=0.474, min_edge=0.08), all other gate
+defaults): blend p_v3 with the Kalshi mid at weight 0.474 (fit_weight on 2025-26 only), longshot guard 15c-90c, gap
+<= 6c, quote refreshed after the period ended, taker edge >= 8c after fee 0.07 p(1-p). Taker bets only for the test
+(posts are logged but not counted).
+Data: every NBA game from 2026-12-02 on, once 60+ games are available in sportsdataverse play-by-play.
+Success: ROI > 0 with a game-bootstrap 90% range low end above -5% AND the placebo twin's ROI below the rule's.
