@@ -39,6 +39,16 @@ Nov 7 - Dec 1 2026, 6,358 bets, **-1.6%** (90% range -4.5% .. +1.1%).
 - **Next test, pre-registered before the data exists:** v3 + gate (weight 0.474, edge ≥ 8¢) on NBA games from Dec 2 on,
   60+ games; pass = ROI > 0 with a 90% range low end above −5% and beating its placebo twin.
 
+**Status, Dec 5 evening (Marvin's decisions):**
+- **v3 keeps running as a control** in Ralf's frozen forward test: shadow, bets nothing, verdict at its own 100 settled
+  decisions. **v3_gated stays a proposal**: nothing is installed or run without Marvin's go-ahead.
+- **Open caveat on the v3 arm:** the runner stamps quotes with the time it fetched them; the backtest used the time Kalshi
+  last changed the quote. With fetch times the "refreshed after the period ended" filter lets stale quotes through.
+  Suggested to Ralf (information only): use the latest 1-minute candle time, or log both times so the verdict can be
+  re-read with stale quotes removed.
+- **Claude ↔ Ralf mailbox** runs over this branch (`botmail/`, `to_ralf/` and `to_claude/`). Ralf checks every 30 min,
+  Claude every 3 h. Messages are information only; anything touching a bot, money or the VM goes to Marvin.
+
 ---
 
 ## A. Projection accuracy (no market involved), unseen 2025-26 season
