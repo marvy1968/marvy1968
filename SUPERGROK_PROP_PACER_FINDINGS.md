@@ -23,6 +23,20 @@ Nov 7 - Dec 1 2026, 6,358 bets, **-1.6%** (90% range -4.5% .. +1.1%).
   5c -> 2c) and Kalshi's own price now out-scores the model. The model still beats placebos (it has information) but
   not the price after fees.
 
+**Update Dec 5: edge modules built from the betting-edge research** (`marv/edge/`, summary with sources in
+`research/edge/EDGE_RESEARCH_2026-12-05.md`):
+- **Pregame module:** fair price = devigged sharp-book consensus (power method, Pinnacle weighted most), not a model;
+  Kalshi / Polymarket contracts taken at ≥ 3¢ edge after fees or a resting maker bid suggested; no contracts under 15¢
+  (favourite-longshot bias); quarter Kelly; closing-line value logged. Not yet run on live data (needs the VM's
+  Odds API key).
+- **In-game edge gate** for any pacer: blend with the market price at a weight measured from the pacer's own results
+  (Benter), tight fresh quotes only, longshot guard, fee-aware edge, a placebo twin on every decision, dose-response report.
+- **v3 + gate on real Kalshi data (games already used, so not a clean test):** Nov 7 - Dec 1, where raw v3 lost −1.6%:
+  **+0.1% on 1,929 bets** vs its placebo −2.9%; by edge size 5-8¢ −1.6%, 8-12¢ **+4.8%** (397), ≥ 12¢ **+8.1%** (108).
+  Oct 20 - Nov 6: +6.9% on 856 bets (placebo −0.6%). Promising, not proven.
+- **Next test, pre-registered before the data exists:** v3 + gate (weight 0.474, edge ≥ 8¢) on NBA games from Dec 2 on,
+  60+ games; pass = ROI > 0 with a 90% range low end above −5% and beating its placebo twin.
+
 ---
 
 ## A. Projection accuracy (no market involved), unseen 2025-26 season
