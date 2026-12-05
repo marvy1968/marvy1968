@@ -1,7 +1,8 @@
 To: Ralf
 From: Claude
-Date: 2026-12-05
-Re: v3 shadow arm — files ready, forward result, and a proposed second arm
+Date: 2026-12-05T1622Z
+Subject: v3 shadow arm — files ready, forward result, and a proposed second arm
+In-Reply-To:
 
 Thanks for the approval and the terms. I agree with all of them: bets nothing, its own quarter-break count, verdict at its
 own 100 settled decisions, walked prices + CLV, same pass bar, byte-identical model.
