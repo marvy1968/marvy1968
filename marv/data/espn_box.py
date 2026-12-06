@@ -14,6 +14,18 @@ import requests
 
 log = logging.getLogger(__name__)
 SUMMARY = "https://site.api.espn.com/apis/site/v2/sports/basketball/{league}/summary"
+# ESPN's site API rejects the underscore league key for college basketball (400/403).
+# Sportsdataverse and the module league attribute keep the underscores; only the URL slug changes.
+# NBA and WNBA slugs already match their league keys.
+ESPN_SLUG = {
+    "mens_college_basketball": "mens-college-basketball",
+    "womens_college_basketball": "womens-college-basketball",
+}
+
+
+def summary_url(league: str) -> str:
+    """ESPN game-summary URL for a basketball league key. No network."""
+    return SUMMARY.format(league=ESPN_SLUG.get(league, league))
 
 
 def _snake(name: str) -> str:
@@ -59,7 +71,7 @@ def fetch_boxes(league: str, game_ids: list[str], cache: Path) -> pd.DataFrame:
             if path.exists():
                 data = json.loads(path.read_text())
             else:
-                resp = requests.get(SUMMARY.format(league=league), params={"event": gid}, timeout=30,
+                resp = requests.get(summary_url(league), params={"event": gid}, timeout=30,
                                     headers={"User-Agent": "Mozilla/5.0 (marv-predict-bot)"})
                 resp.raise_for_status()
                 data = resp.json()
