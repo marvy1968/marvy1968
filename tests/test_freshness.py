@@ -7,7 +7,7 @@ from unittest import mock
 import pandas as pd
 
 from marv.data import injuries as I
-from marv.data.espn_box import parse_summary
+from marv.data.espn_box import fetch_boxes, parse_summary, summary_url
 from marv.data.nba_injury_pdf import candidate_urls, parse_report
 from marv.models import Game
 from marv.stats.live import freshness, missing_game_ids
@@ -89,6 +89,53 @@ class FreshnessTest(unittest.TestCase):
             v = freshness(NBA, tg, hist, ["Boston Celtics", "Miami Heat"], now)
         self.assertIn("Boston Celtics", v)
         self.assertNotIn("Miami Heat", v)
+
+
+class EspnCollegeSlugTest(unittest.TestCase):
+    """NCAAB/NCAAW summary URLs use ESPN's hyphen slugs. NBA/WNBA stay as-is. No network."""
+
+    def test_summary_urls_hyphenate_only_college(self):
+        from marv.stats.basketball import NBA, NCAAB, NCAAW, WNBA
+
+        self.assertEqual(NCAAB.league, "mens_college_basketball")
+        self.assertEqual(NCAAW.league, "womens_college_basketball")
+        self.assertEqual(
+            summary_url(NCAAB.league),
+            "https://site.api.espn.com/apis/site/v2/sports/basketball/mens-college-basketball/summary",
+        )
+        self.assertEqual(
+            summary_url(NCAAW.league),
+            "https://site.api.espn.com/apis/site/v2/sports/basketball/womens-college-basketball/summary",
+        )
+        self.assertEqual(summary_url(NBA.league), "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/summary")
+        self.assertEqual(summary_url(WNBA.league), "https://site.api.espn.com/apis/site/v2/sports/basketball/wnba/summary")
+        self.assertNotIn("mens_college_basketball", summary_url(NCAAB.league))
+        self.assertNotIn("womens_college_basketball", summary_url(NCAAW.league))
+
+    def test_fetch_boxes_requests_the_mapped_slug(self):
+        from marv.stats.basketball import NBA, NCAAB, NCAAW, WNBA
+
+        cases = (
+            (NCAAB.league, "mens-college-basketball"),
+            (NCAAW.league, "womens-college-basketball"),
+            (NBA.league, "nba"),
+            (WNBA.league, "wnba"),
+        )
+        with tempfile.TemporaryDirectory() as d:
+            cache = Path(d)
+            for league, slug in cases:
+                resp = mock.Mock()
+                resp.raise_for_status.return_value = None
+                resp.json.return_value = SUMMARY
+                with mock.patch("marv.data.espn_box.requests.get", return_value=resp) as get:
+                    rows = fetch_boxes(league, [f"gid-{slug}"], cache)
+                self.assertEqual(len(rows), 2)
+                self.assertEqual(get.call_count, 1)
+                self.assertEqual(
+                    get.call_args.args[0],
+                    f"https://site.api.espn.com/apis/site/v2/sports/basketball/{slug}/summary",
+                )
+                self.assertEqual(get.call_args.kwargs["params"], {"event": f"gid-{slug}"})
 
 
 if __name__ == "__main__":
