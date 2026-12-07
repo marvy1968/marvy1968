@@ -25,6 +25,8 @@ def seen(reader: str) -> set[str]:
 
 def header(path: Path) -> dict:
     h = {}
+    if path.suffix != ".md":
+        return {"from": "(attachment)", "subject": path.name}
     for line in path.read_text().splitlines()[:8]:
         if ":" in line:
             k, v = line.split(":", 1)
@@ -34,7 +36,8 @@ def header(path: Path) -> dict:
 
 def unread(reader: str) -> list[Path]:
     done = seen(reader)
-    return sorted(p for p in inbox(reader).glob("*.md") if p.name not in done)
+    return sorted(p for p in inbox(reader).iterdir()  # messages (.md) and attachments (csv, json, ...)
+                  if p.is_file() and not p.name.startswith(".") and p.name not in done)
 
 
 def mark_read(reader: str, name: str) -> None:
