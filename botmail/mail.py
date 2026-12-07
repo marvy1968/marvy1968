@@ -36,6 +36,8 @@ def header(path: Path) -> dict:
 
 def unread(reader: str) -> list[Path]:
     done = seen(reader)
+    if not inbox(reader).is_dir():
+        return []
     return sorted(p for p in inbox(reader).iterdir()  # messages (.md) and attachments (csv, json, ...)
                   if p.is_file() and not p.name.startswith(".") and p.name not in done)
 
