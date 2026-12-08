@@ -1,0 +1,3 @@
+# timeout 300
+alpaca positions --fx
+show fx_paper/journal-20261208.jsonl
