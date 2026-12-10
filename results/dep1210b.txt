@@ -1,3 +1,109 @@
 $ status
-started 2026-12-10 13:41:16 EST
-RUNNING...
+started 2026-12-10 13:41:16 EST, took 8s, exit 0
+
+● marv-bridge.service - Marv bridge - local fair-price API for the odds alert bot
+     Loaded: loaded (/etc/systemd/system/marv-bridge.service; enabled; preset: enabled)
+    Drop-In: /etc/systemd/system/marv-bridge.service.d
+             └─tf.conf, zz-marv-upset-fix.conf
+     Active: active (running) since Thu 2026-12-10 13:39:45 EST; 1min 40s ago
+   Main PID: 982843 (python)
+      Tasks: 9 (limit: 4617)
+     Memory: 187.8M
+        CPU: 10.856s
+     CGroup: /system.slice/marv-bridge.service
+             └─982843 /opt/marv-bot/.venv/bin/python /opt/marv-feed/run_marv_svc.py serve --port 8787
+
+Dec 10 13:39:45 instance-stockbot systemd[1]: Started marv-bridge.service - Marv bridge - local fair-price API for the odds alert bot.
+Dec 10 13:40:49 instance-stockbot python[982843]: 2026-12-10 13:40:49,675 INFO Marv bridge listening on http://127.0.0.1:8787
+
+● marv-cfbprops.timer - Marv CFB props shadow pregame pulls (Sat 9:00 + 14:00 ET, Thu/Fri 15:00 ET)
+     Loaded: loaded (/etc/systemd/system/marv-cfbprops.timer; enabled; preset: enabled)
+     Active: active (waiting) since Sun 2026-11-15 20:14:25 EST; 3 weeks 3 days ago
+    Trigger: Thu 2026-12-10 15:00:00 EST; 1h 18min left
+   Triggers: ● marv-cfbprops.service
+
+Notice: journal has been rotated since unit was started, output may be incomplete.
+
+● marv-qbout.timer - Marv QB1-out tracker every 2 h (paper)
+     Loaded: loaded (/etc/systemd/system/marv-qbout.timer; enabled; preset: enabled)
+     Active: active (waiting) since Sun 2026-10-18 17:15:43 EDT; 1 month 22 days ago
+    Trigger: Thu 2026-12-10 14:17:00 EST; 35min left
+   Triggers: ● marv-qbout.service
+
+Notice: journal has been rotated since unit was started, output may be incomplete.
+
+● marv-bot-late.timer - Re-check injuries and stats shortly before games
+     Loaded: loaded (/etc/systemd/system/marv-bot-late.timer; enabled; preset: enabled)
+     Active: active (waiting) since Sun 2026-11-15 20:14:22 EST; 3 weeks 3 days ago
+    Trigger: Thu 2026-12-10 17:30:00 EST; 3h 48min left
+   Triggers: ● marv-bot-late.service
+
+Notice: journal has been rotated since unit was started, output may be incomplete.
+
+● marv-bot.timer - Run Marv Predict Max every morning (each sport decides if it has games)
+     Loaded: loaded (/etc/systemd/system/marv-bot.timer; enabled; preset: enabled)
+     Active: active (waiting) since Sun 2026-11-15 20:14:21 EST; 3 weeks 3 days ago
+    Trigger: Fri 2026-12-11 10:00:00 EST; 20h left
+   Triggers: ● marv-bot.service
+
+Notice: journal has been rotated since unit was started, output may be incomplete.
+
+● marv-health.timer - Run the Marv watchdog every 30 minutes
+     Loaded: loaded (/etc/systemd/system/marv-health.timer; enabled; preset: enabled)
+     Active: active (waiting) since Thu 2026-10-15 06:48:54 EDT; 1 month 25 days ago
+    Trigger: Thu 2026-12-10 13:50:02 EST; 8min left
+   Triggers: ● marv-health.service
+
+Notice: journal has been rotated since unit was started, output may be incomplete.
+
+● marv-dailypicks.timer - Marv daily parlay + ML/O-U card every morning (starts 07:40 CT, card lands ~08:00 CT)
+     Loaded: loaded (/etc/systemd/system/marv-dailypicks.timer; enabled; preset: enabled)
+     Active: active (waiting) since Sun 2026-11-15 20:14:24 EST; 3 weeks 3 days ago
+    Trigger: Fri 2026-12-11 08:40:00 EST; 18h left
+   Triggers: ● marv-dailypicks.service
+
+Notice: journal has been rotated since unit was started, output may be incomplete.
+
+● marv-vmlink.timer - Check the vm-link branch for Marv jobs every minute
+     Loaded: loaded (/etc/systemd/system/marv-vmlink.timer; enabled; preset: enabled)
+     Active: active (running) since Thu 2026-10-15 06:50:37 EDT; 1 month 25 days ago
+    Trigger: n/a
+   Triggers: ● marv-vmlink.service
+
+Notice: journal has been rotated since unit was started, output may be incomplete.
+
+● marv-soccer.timer - Run the Marv soccer node every 3 hours (weekly walk-forward re-validation inside the run)
+     Loaded: loaded (/etc/systemd/system/marv-soccer.timer; enabled; preset: enabled)
+     Active: active (elapsed) since Sun 2026-11-15 20:14:28 EST; 3 weeks 3 days ago
+    Trigger: n/a
+   Triggers: ● marv-soccer.service
+
+Notice: journal has been rotated since unit was started, output may be incomplete.
+
+● marv-master.timer - Marv MASTER tracker every 15 min
+NEXT                        LEFT          LAST                        PASSED             UNIT                      ACTIVATES
+Thu 2026-12-10 13:45:00 EST 3min 27s left Thu 2026-12-10 13:25:01 EST 16min ago          marv-news.timer           marv-news.service
+Thu 2026-12-10 13:48:35 EST 7min left     Thu 2026-12-10 13:33:35 EST 7min ago           marv-master.timer         marv-master.service
+Thu 2026-12-10 13:50:02 EST 8min left     Thu 2026-12-10 13:20:02 EST 21min ago          marv-health.timer         marv-health.service
+Thu 2026-12-10 13:52:00 EST 10min left    Thu 2026-12-10 13:37:01 EST 4min 31s ago       marv-clvinj.timer         marv-clvinj.service
+Thu 2026-12-10 14:05:00 EST 23min left    Thu 2026-12-10 13:05:00 EST 36min ago          marv-alt70.timer          marv-alt70.service
+Thu 2026-12-10 14:17:00 EST 35min left    Thu 2026-12-10 12:17:01 EST 1h 24min ago       marv-qbout.timer          marv-qbout.service
+Thu 2026-12-10 14:22:44 EST 41min left    Thu 2026-12-10 13:22:45 EST 18min ago          marv-cfb-dog-shadow.timer marv-cfb-dog-shadow.service
+Thu 2026-12-10 15:00:00 EST 1h 18min left Sat 2026-12-05 14:00:00 EST 4 days ago         marv-cfbprops.timer       marv-cfbprops.service
+Thu 2026-12-10 16:20:00 EST 2h 38min left Wed 2026-12-09 16:20:00 EST 21h ago            marv-swing-scan.timer     marv-swing-scan.service
+Thu 2026-12-10 16:35:00 EST 2h 53min left Wed 2026-12-09 23:50:02 EST 13h ago            marv-propgrade.timer      marv-propgrade.service
+Thu 2026-12-10 17:30:00 EST 3h 48min left Wed 2026-12-09 17:30:01 EST 20h ago            marv-bot-late.timer       marv-bot-late.service
+Fri 2026-12-11 08:40:00 EST 18h left      Thu 2026-12-10 08:40:00 EST 5h 1min ago        marv-dailypicks.timer     marv-dailypicks.service
+Fri 2026-12-11 09:15:00 EST 19h left      Thu 2026-12-10 09:15:00 EST 4h 26min ago       marv-cfbprops-grade.timer marv-cfbprops-grade.service
+Fri 2026-12-11 09:20:00 EST 19h left      Thu 2026-12-10 09:20:00 EST 4h 21min ago       marv-swing-open.timer     marv-swing-open.service
+Fri 2026-12-11 10:00:00 EST 20h left      Thu 2026-12-10 10:00:02 EST 3h 41min ago       marv-bot.timer            marv-bot.service
+-                           -             Sun 2026-11-15 20:00:38 EST 3 weeks 3 days ago marv-soccer.timer         marv-soccer.service
+-                           -             Thu 2026-12-10 13:41:06 EST 26s ago            marv-vmlink.timer         marv-vmlink.service
+
+17 timers listed.
+Pass --all to see loaded but inactive timers, too.
+058bee9 stats: fit the college basketball forests on one core
+8f2c520 research: upset study graded against moneyline-implied rates (35 groups, Holm, ROI)
+dc3667d research: merge divisions into conferences, league gap over current conferences
+Filesystem      Size  Used Avail Use% Mounted on
+/dev/sda1        99G   47G   48G  50% /
