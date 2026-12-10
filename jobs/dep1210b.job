@@ -1,0 +1,3 @@
+# timeout 300
+status
+alpaca positions --fx
