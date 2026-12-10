@@ -1,0 +1,3 @@
+$ alpaca run-all --phase validate --families fx_refine_2 fx_refine_3 fx_refine_4 fx_refine_5 fx_refine_6 fx_expt_refine
+started 2026-12-10 13:46:54 EST
+RUNNING...
