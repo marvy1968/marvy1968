@@ -1,3 +1,5 @@
 $ alpaca run-all --phase validate --families fx_expt_refine
-started 2026-12-10 14:18:29 EST
-RUNNING...
+started 2026-12-10 14:18:29 EST, took 1501s, exit timeout
+
+b'daily data ready\n'
+TIMED OUT after 1500s
