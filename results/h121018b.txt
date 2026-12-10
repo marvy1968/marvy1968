@@ -1,3 +1,11 @@
 $ alpaca run-all --phase validate --families fx_refine_1
-started 2026-12-10 13:42:47 EST
-RUNNING...
+started 2026-12-10 13:42:47 EST, took 169s, exit 0
+
+daily data ready
+### Queue 1: lien_h1 London + New York hours only (halves 2026-09-09..2026-10-25 / 2026-10-26..2026-12-10, bid/ask, live exits 0.5R cut / 1.25R target)
+- live: all 1 t, PF 0.00, avg R -0.500, net -0.5R | half 1 0 t, PF 0.00, avg R +0.000, net +0.0R | half 2 1 t, PF 0.00, avg R -0.500, net -0.5R | 2x spread 1 t, PF 0.00, avg R -0.500, net -0.5R
+- variant: all 0 t, PF 0.00, avg R +0.000, net +0.0R | half 1 0 t, PF 0.00, avg R +0.000, net +0.0R | half 2 0 t, PF 0.00, avg R +0.000, net +0.0R | 2x spread 0 t, PF 0.00, avg R +0.000, net +0.0R
+- random-timing control avg R None
+- checks: 30+ trades NO, half 1 not worse OK, half 2 better NO, PF >= 1.0 at 2x spread NO, beats random timing NO
+- PRE-REGISTERED VERDICT: FAIL - live rule stays
+ALL DONE
