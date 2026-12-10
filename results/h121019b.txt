@@ -1,3 +1,11 @@
 $ alpaca run-all --phase validate --families fx_refine_6
-started 2026-12-10 14:14:49 EST
-RUNNING...
+started 2026-12-10 14:14:49 EST, took 143s, exit 0
+
+daily data ready
+### Queue 6: at most 2 open trades sharing a currency (lien_h1 + retest_h1) (halves 2026-09-09..2026-10-25 / 2026-10-26..2026-12-10, bid/ask, each strategy's own exits; control = random drop of the same number of trades)
+- live: all 11 t, PF 1.57, avg R +0.344, net +3.8R | half 1 4 t, PF 1.53, avg R +0.363, net +1.4R | half 2 7 t, PF 1.60, avg R +0.334, net +2.3R | 2x spread 11 t, PF 0.78, avg R -0.157, net -1.7R
+- variant: all 11 t, PF 1.57, avg R +0.344, net +3.8R | half 1 4 t, PF 1.53, avg R +0.363, net +1.4R | half 2 7 t, PF 1.60, avg R +0.334, net +2.3R | 2x spread 11 t, PF 0.78, avg R -0.157, net -1.7R
+- random-timing control avg R 0.344
+- checks: 30+ trades NO, half 1 not worse OK, half 2 better NO, PF >= 1.0 at 2x spread NO, beats random timing NO
+- PRE-REGISTERED VERDICT: FAIL - live rule stays
+ALL DONE
