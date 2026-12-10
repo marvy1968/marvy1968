@@ -8,6 +8,26 @@ from zoneinfo import ZoneInfo
 from kalshi_demo import KalshiDemo
 HERE = os.path.dirname(os.path.abspath(__file__)); CT = ZoneInfo("America/Chicago"); DATA = os.path.join(HERE, "data")
 LOG = os.path.join(DATA, "demo_log.jsonl")
+RESTING = os.path.join(DATA, "resting_orders.jsonl")
+def rest_parents(path=None):
+    """2026-12-10: leftover (resting) order id -> parent IOC order id, from resting_orders.jsonl 'placed' rows."""
+    path = path or RESTING; out = {}
+    if not os.path.exists(path): return out
+    for l in open(path):
+        try: x = json.loads(l)
+        except ValueError: continue
+        if x.get("ev") == "placed" and x.get("order_id") and x.get("parent_order_id"): out[x["order_id"]] = x["parent_order_id"]
+    return out
+def backfill(bylog, order_ids, parents):
+    """2026-12-10 (Marvin: "Have the grader relabel the 11 past unlabeled bets to their lanes"): a fill whose order id has
+    no demo_log row but is a logged leftover inherits its parent's row (key + ':rest'). Read-only on the log; idempotent."""
+    n = 0
+    for oid in order_ids:
+        if oid in bylog or oid not in parents: continue
+        par = bylog.get(parents[oid])
+        if not par: continue
+        bylog[oid] = dict(par, key=str(par.get("key")) + ":rest", rest_of=parents[oid], backfilled=True); n += 1
+    return n
 def pages(c, path, key):
     out, cur = [], None
     for _ in range(50):
@@ -37,6 +57,8 @@ def main():
         n = float(f["count_fp"]); px = float(f["yes_price_dollars"] if f.get("side") == "yes" else f["no_price_dollars"])
         o["contracts"] += n; o["notional"] += n * px; o["fee"] += float(f.get("fee_cost") or 0)
         o["filled_ts"] = min(o["filled_ts"], f["created_time"])
+    nb = backfill(bylog, list(orders), rest_parents())
+    if nb: print(f"backfilled {nb} leftover order(s) to their parent's lane")
     mcache, rows, now = {}, [], datetime.now(CT)
     for o in sorted(orders.values(), key=lambda x: x["filled_ts"]):
         lg = bylog.get(o["order_id"], {})

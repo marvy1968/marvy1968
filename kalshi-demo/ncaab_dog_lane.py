@@ -38,6 +38,7 @@ except Exception:
 
 LANE = "kalshi_demo_ncaab_dog"
 SWITCH = "KALSHI_NCAAB_DOG_TRADE"
+REST_MAX_AGE_S = 300   # 2026-12-10: leftovers are meant to live 5 min
 LOG = os.path.join(HERE, "data", "demo_log.jsonl")
 DECISIONS = os.path.join(HERE, "data", "ncaab_dog_decisions.jsonl")
 CT = ZoneInfo("America/Chicago")
@@ -153,7 +154,8 @@ def maybe_order(c, e, m, rec, DRY):
         _append(DECISIONS, rec)
         return None
     try:
-        rec["order"] = c.place_order(m["ticker"], side, n, int(ask), gate_meta=gate_meta)
+        # 2026-12-10: rest_meta=rec tags a partial fill's leftover with this lane (demo_log rest row); gate input unchanged
+        rec["order"] = c.place_order(m["ticker"], side, n, int(ask), gate_meta=gate_meta, rest_meta=rec)
         g["placed"] += 1
         g["skip"].add(m["ticker"])
         if sk:
@@ -181,6 +183,12 @@ def main():
         print(f"{SWITCH} off")
         return
     c = KalshiDemo()
+    if not DRY and c.has_key:   # 2026-12-10: cancel this lane's own leftovers older than 5 min (demo host only)
+        try:
+            sw = c.sweep_resting(max_age_s=REST_MAX_AGE_S, lanes={LANE})
+            if sw: print("rest sweep:", sw)
+        except Exception as ex:
+            print("rest sweep err", str(ex)[:160])
     today = datetime.now(CT).date().isoformat()
     ents = CBB.load_entries()
     meta = CBB.load_meta(ents)

@@ -25,6 +25,7 @@ except Exception:
 
 LANE = "weather_ensemble"
 SWITCH = "KALSHI_WEATHER_ENSEMBLE_TRADE"
+REST_MAX_AGE_S = 300   # 2026-12-10: leftovers are meant to live 5 min
 SHADOW = "/opt/kalshi-cat-edge/logs/weather_ensemble_shadow.jsonl"
 DECISIONS = os.path.join(W.DATA, "weather_ensemble_decisions.jsonl")
 STATE = os.path.join(W.DATA, "weather_ensemble_state.json")
@@ -43,6 +44,12 @@ def main():
     c = KalshiDemo()
     if not c.has_key:
         print(f"{LANE}: no demo key"); return
+    if not DRY:   # 2026-12-10: cancel this lane's own leftovers older than 5 min (demo host only)
+        try:
+            sw = c.sweep_resting(max_age_s=REST_MAX_AGE_S, lanes={LANE})
+            if sw: print(f"{LANE}: rest sweep:", sw)
+        except Exception as ex:
+            print(f"{LANE}: rest sweep err", str(ex)[:160])
     now = datetime.now(timezone.utc)
     today = datetime.now(W.CT).date().isoformat()
     shadow = W.load_jsonl(SHADOW)

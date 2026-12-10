@@ -82,6 +82,8 @@ class KalshiDemo:
         """2026-10-31 kalfix (Marvin): IOC first; if only part fills, the remainder rests as a limit at the SAME price
         (good_till_canceled + expiration_ts = REST_S, default 300 s) and sweep_resting() cancels it after that.
         Logs intended vs filled. Off: env KALSHI_REST_PARTIAL=off | data/KALSHI_REST_PARTIAL_OFF (old IOC-only)."""
+        if meta is None:   # 2026-12-10 leftovers (Marvin): lane record from callers that pass only gate_meta/rest_meta
+            meta = getattr(self, "_rest_meta", None)
         r = self._place_ioc(ticker, side, count, limit_cents)
         try:
             filled = float(r.get("fill_count") or 0)
@@ -103,6 +105,8 @@ class KalshiDemo:
             r["rest"] = {"order_id": rr.get("order_id"), "count": rem, "price_c": int(limit_cents), "expires_ts": exp,
                          "fill_count": rr.get("fill_count")}
             st = {"ts": int(time.time()), "ticker": ticker, "side": side, "parent_order_id": r.get("order_id"), **r["rest"]}
+            _lane = (meta or {}).get("lane") or (meta or {}).get("bet_type")
+            if _lane: st["lane"] = _lane   # 2026-12-10: lets a lane sweep only its own leftovers
             with open(os.path.join(d, "resting_orders.jsonl"), "a") as f: f.write(json.dumps(dict(st, ev="placed")) + "\n")
             if meta is not None:   # companion demo_log row so grader.py joins the remainder's fills to the pick
                 row = {k: meta.get(k) for k in ("date", "pick", "ticker", "side", "ask", "fair_c", "edge_c", "me_alert_id", "me_type",
@@ -119,15 +123,20 @@ class KalshiDemo:
     def cancel_order(self, order_id):
         return self._req("DELETE", f"/portfolio/events/orders/{order_id}", auth=True)
 
-    def sweep_resting(self, max_age_s=None):
-        """Cancel resting remainders past expiry (exchange expiry is primary; this is the backstop) and log filled vs intended."""
+    def sweep_resting(self, max_age_s=None, lanes=None):
+        """Cancel resting remainders past expiry (exchange expiry is primary; this is the backstop) and log filled vs intended.
+        2026-12-10: max_age_s also cancels a remainder once it is that old (placed ts); lanes={...} limits the sweep to
+        remainders whose placed row carries one of those lanes (rows without a lane are left alone when lanes is given)."""
         d = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data"); p = os.path.join(d, "resting_orders.jsonl")
         if not os.path.exists(p): return []
         rows = [json.loads(l) for l in open(p) if l.strip()]
         done = {x.get("order_id") for x in rows if x.get("ev") != "placed"}
         now = int(time.time()); out = []
         for x in rows:
-            if x.get("ev") != "placed" or x.get("order_id") in done or now < int(x.get("expires_ts") or 0): continue
+            if x.get("ev") != "placed" or x.get("order_id") in done: continue
+            if lanes is not None and x.get("lane") not in lanes: continue
+            due = now >= int(x.get("expires_ts") or 0) or (max_age_s is not None and now - int(x.get("ts") or now) >= int(max_age_s))
+            if not due: continue
             rec = {k: x.get(k) for k in ("order_id", "parent_order_id", "ticker", "side", "count", "price_c")}
             try:
                 cr = self.cancel_order(x["order_id"]); red = float(cr.get("reduced_by") or 0)
@@ -249,7 +258,18 @@ def _prod_gate_mod():
 _prelive_place_order = KalshiDemo.place_order
 
 
-def _place_order_prod_gated(self, ticker, side, count, limit_cents, meta=None, live_meta=None, gate_meta=None):
+def _place_order_prod_gated(self, ticker, side, count, limit_cents, meta=None, live_meta=None, gate_meta=None, rest_meta=None):
+    # 2026-12-10 leftovers (Marvin: "Tag the NCAAB underdog lane's leftover orders with their lane"): callers that pass no
+    # meta (ncaab_dog, alt70, runner board) still get the leftover's demo_log row. rest_meta (else gate_meta) is used ONLY
+    # for that demo rest row via self._rest_meta; meta/live_meta passed down are unchanged, so the LIVE mirror input is unchanged.
+    self._rest_meta = rest_meta if rest_meta is not None else (gate_meta if meta is None else None)
+    try:
+        return _place_order_prod_gated_inner(self, ticker, side, count, limit_cents, meta=meta, live_meta=live_meta, gate_meta=gate_meta)
+    finally:
+        self._rest_meta = None
+
+
+def _place_order_prod_gated_inner(self, ticker, side, count, limit_cents, meta=None, live_meta=None, gate_meta=None):
     metas = [m for m in (meta, live_meta, gate_meta) if isinstance(m, dict)]
     try:
         PG = _prod_gate_mod()
