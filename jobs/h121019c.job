@@ -1,0 +1,2 @@
+# timeout 1500
+alpaca run-all --phase validate --families fx_expt_refine
