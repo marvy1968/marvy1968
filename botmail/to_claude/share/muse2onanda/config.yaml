@@ -1,0 +1,232 @@
+# muse2onanda — OANDA FX bot config (frozen design parameters from DESIGN.md)
+# Practice only by default. Live requires the triple gate (see DESIGN.md §11):
+#   OANDA_ENVIRONMENT=live AND ALLOW_LIVE=true AND allow_live: true here.
+
+environment: practice
+allow_live: false
+account_currency: USD
+bot_name: muse2onanda
+
+# --- Pairs (DESIGN.md §9) ---
+# The 9 pairs. EUR/USD and EUR/JPY get pair-specific attention in a separate,
+# pre-registered test; identical F0 parameters are used on all pairs here.
+pairs:
+  - EUR/USD
+  - GBP/USD
+  - AUD/USD
+  - NZD/USD
+  - USD/CAD
+  - USD/CHF
+  - USD/JPY
+  - EUR/JPY
+  - GBP/JPY
+
+# Yahoo symbols (for the backtest only — NOT OANDA data).
+yahoo_symbols:
+  EUR/USD: EURUSD=X
+  GBP/USD: GBPUSD=X
+  AUD/USD: AUDUSD=X
+  NZD/USD: NZDUSD=X
+  USD/CAD: USDCAD=X
+  USD/CHF: USDCHF=X
+  USD/JPY: USDJPY=X
+  EUR/JPY: EURJPY=X
+  GBP/JPY: GBPJPY=X
+
+# Pip size per pair (used for spread measurement and cost modelling).
+pip_size:
+  EUR/USD: 0.0001
+  GBP/USD: 0.0001
+  AUD/USD: 0.0001
+  NZD/USD: 0.0001
+  USD/CAD: 0.0001
+  USD/CHF: 0.0001
+  USD/JPY: 0.01
+  EUR/JPY: 0.01
+  GBP/JPY: 0.01
+
+# Cost per round turn in pips (backtest assumption; matches the old backtests).
+cost_pips: 2.0
+
+# --- Live strategy (2026-11-10, owner decision) ---
+# 'lien' = Lien Fader (DESIGN.md §13). 'f0' = F0 mean reversion (§1).
+# The user chose Lien first: it is the only arm with a net-positive OOS
+# backtest (PF 1.055, +21.25R); F0 failed (PF 0.643). The switch is a config
+# change, not a code change — the bot branches on this value.
+strategy: lien
+
+# --- F0 strategy (DESIGN.md §1 — FROZEN) ---
+f0:
+  mean_period: 20
+  sigma_period: 20
+  entry_sigma: 2.5
+  stop_sigma: 3.5
+  target_sma_period: 100
+  reclaim_window_bars: 5
+  warmup_bars: 100
+  granularity: H4
+
+# --- Lien Fader (DESIGN.md §13 — FROZEN) ---
+# Exits are FIXED (30-pip stop / 60-pip target, exactly 2R). No scale-out,
+# no breakeven, no trail — the bot's exit management skips those for Lien
+# trades (see bot.py _manage_open_positions). No trailing stop is attached
+# to Lien orders either.
+lien:
+  break_pips: 15.0
+  reclaim_window_bars: 12
+  adx_max: 35.0
+  stop_pips: 30.0
+  target_pips: 60.0
+  warmup_bars: 100
+  granularity: H4
+
+# --- Doorman FX angle gate (2026-11-19, owner override — LIVE) ---
+# Blocks a Lien fade the H4 Doorman angle opposes (long fade vs DOWN
+# angle, short fade vs UP); FLAT/agreeing allows; fails open on unusable
+# angle data. Spec: DOORMAN_FX_SHADOW_SPEC.md. Undo: enabled: false.
+# 2026-12-02: turned OFF by owner override ("Both" — remove the
+# blockers). The frozen first read is VOIDED at 7 of 20 graded; the
+# gate's shadow logging/grader continues unchanged. See DESIGN.md §17.
+doorman_fx_gate:
+  enabled: false
+  threshold: 0.5
+
+# --- Dispatcher brain (OWNER ORDER 2026-12-10, voice call) ---
+# Design: ~/workspace/dispatcher-brain/DISPATCHER_BRAIN_DESIGN_2026-12-10.md
+# Per-pair dispatcher: the fade (lien) is deployed only when the
+# pair's H4 regime is RANGE (ADX < trend_adx, ATR not dead). In a
+# trend or whipsaw the dispatcher deploys nothing; unusable data
+# fails open to today's behavior. trend_adx 25.0 is the guards'
+# frozen §2 boundary, not a new tuned number. Undo: enabled: false.
+dispatcher:
+  enabled: true
+  trend_adx: 25.0
+
+# Virtual stops (2026-12-10): Lien trades record the frozen
+# 30-pip stop in the DB (the virtual stop the brain judges), and
+# the broker order carries only a catastrophe stop 3x wider, so
+# a hard broker stop can no longer pre-empt the brain's break
+# judgment at the 30-min run cadence (the bot had SSH transport
+# failures 2026-12-10 04:33/08:03 — the catastrophe stop bounds
+# a missed cycle to ~3R). Take-profit stays the 60-pip distance.
+# SIZING FIX (Claude review point 2, owner-approved 2026-12-10):
+# position size is computed off the 90-pip catastrophe distance,
+# not the 30-pip virtual stop — a missed brain exit then loses
+# the planned risk, not 3x it. Undo: enabled: false (broker stop
+# = 30-pip distance and sizing off the 30-pip stop, as before).
+virtual_stops:
+  enabled: true
+  catastrophe_pips: 90.0
+
+# Range-break flip (2026-12-10): on a CONFIRMED break of a Lien
+# virtual stop (mid beyond by >= min_break_pips AND the last
+# closed H4 bar closed beyond the stop), close the fade and open
+# a trend trade in the break direction at the fade's own risk %,
+# fill-anchored 30/60 distances. Unconfirmed touches (spikes)
+# hold the fade. Flip trades never flip. Undo: enabled: false.
+flip:
+  enabled: true
+  min_break_pips: 5.0
+  stop_pips: 30.0
+  target_pips: 60.0
+
+# --- Regime filter + confirmation checks (DESIGN.md §2–§3 — FROZEN) ---
+guards:
+  adx_period: 14
+  adx_max: 25.0            # frozen default; the memory log may move it within [20, 30]
+  atr_period: 14
+  atr_median_period: 50
+  atr_min_ratio: 0.5       # ATR must be >= 0.5x its 50-period median
+  correlated_filter_pairs:   # the two pairs the correlated filter applies to
+    - EUR/USD
+    - GBP/USD
+
+# --- Risk (DESIGN.md §4 — FROZEN) ---
+risk:
+  base_risk_pct: 0.005     # 0.5% per trade (base)
+  risk_min_pct: 0.0025     # 0.25% floor
+  risk_max_pct: 0.01       # 1.0% ceiling (aggressive compounding gate)
+  daily_loss_cap_pct: 0.02
+  weekly_drawdown_pct: 0.05
+  max_trades_per_day: 100000  # daily trade-count limit REMOVED 2026-11-19 (owner directive; was 5)
+  max_open_positions: 5       # raised 2 -> 5 on 2026-11-19 (owner directive)
+  max_consec_losses_day: 3
+  scale_out_r: 1.5         # close half at +1.5R
+  staircase_step_r: 0.5    # virtual trail steps of 0.5R
+  trailing_stop_atr: 1.0   # broker trailing stop distance = 1.0 x ATR(14)
+  min_trade_risk_pct: 0.001
+
+# --- Session gates (DESIGN.md §4.5 — FROZEN, times in ET) ---
+sessions:
+  rollover_start_et: "17:00"
+  rollover_end_et: "18:00"
+  # 2026-12-02: the 21:00-07:00 ET no-entry block is REMOVED by owner
+  # override ("Both" — remove the blockers); Lien signals may enter
+  # around the clock. Reverses the 2026-11-29 owner decision that had
+  # accepted the block. The start/end times below are kept for the
+  # record only; no_entry_enabled: false disables the window entirely.
+  # See DESIGN.md §17.
+  no_entry_enabled: false
+  no_entry_start_et: "21:00"
+  no_entry_end_et: "07:00"
+  weekly_flatten_day: Friday
+  weekly_flatten_et: "21:00"
+  # v1.1 (DESIGN.md §15.3): past this time on Friday the flatten closes
+  # regardless of spread (weekend risk > spread cost).
+  weekly_flatten_hard_deadline_et: "22:00"
+
+# --- News blackout (DESIGN.md §4.7 — FROZEN) ---
+# NFP is computed (first Friday of the month, 08:00-10:00 ET).
+# The other events list their 2026 dates explicitly. Update the dates each year.
+news_blackout:
+  nfp:
+    window_et: ["08:00", "10:00"]
+  cpi:
+    window_et: ["08:00", "10:00"]
+    dates_2026: ["2026-01-13", "2026-02-11", "2026-03-11", "2026-04-10", "2026-05-12",
+                 "2026-06-10", "2026-07-14", "2026-08-12", "2026-09-11", "2026-10-13",
+                 "2026-11-10", "2026-12-10"]
+    dates_2027: ["2027-01-13", "2027-02-11", "2027-03-10", "2027-04-13", "2027-05-12",
+                 "2027-06-10", "2027-07-14", "2027-08-11", "2027-09-14", "2027-10-14",
+                 "2027-11-10", "2027-12-10"]
+  fomc:
+    window_et: ["13:00", "15:30"]
+    dates_2026: ["2026-01-28", "2026-03-18", "2026-04-29", "2026-06-17", "2026-07-29",
+                 "2026-09-16", "2026-10-28", "2026-12-09"]
+    dates_2027: ["2027-01-27", "2027-03-17", "2027-04-28", "2027-06-09", "2027-07-28",
+                 "2027-09-15", "2027-11-17"]
+  ecb:
+    window_et: ["07:15", "09:30"]
+    dates_2026: ["2026-02-05", "2026-03-19", "2026-04-30", "2026-06-11", "2026-07-23",
+                 "2026-09-10", "2026-10-29", "2026-12-17"]
+    dates_2027: ["2027-02-04", "2027-03-18", "2027-04-29", "2027-06-10", "2027-07-22",
+                 "2027-09-09", "2027-10-28", "2027-12-16"]
+  boe:
+    window_et: ["07:00", "09:00"]
+    dates_2026: ["2026-02-05", "2026-03-19", "2026-04-30", "2026-06-18", "2026-07-30",
+                 "2026-09-17", "2026-11-05", "2026-12-17"]
+    dates_2027: ["2027-02-04", "2027-03-18", "2027-04-29", "2027-06-17", "2027-07-29",
+                 "2027-09-16", "2027-11-04", "2027-12-16"]
+
+# --- Spread gate (DESIGN.md §4.8 — FROZEN) ---
+# Baseline spread in pips per pair (typical normal-condition spread).
+# The gate blocks a new entry if the current spread exceeds 2.0x the baseline.
+spread:
+  multiplier: 2.0
+  baseline_pips:
+    EUR/USD: 1.0
+    GBP/USD: 1.5
+    AUD/USD: 1.5
+    NZD/USD: 2.0
+    USD/CAD: 1.5
+    USD/CHF: 1.5
+    USD/JPY: 1.0
+    EUR/JPY: 1.5
+    GBP/JPY: 2.0
+  price_bound_atr: 0.5     # market-order priceBound = 0.5 x ATR(14)
+
+# --- Run / logging ---
+run:
+  state_db: state.db
+  log_level: INFO
+  candle_count: 500        # H4 candles fetched per cycle

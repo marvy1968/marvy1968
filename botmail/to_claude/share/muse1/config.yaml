@@ -1,0 +1,817 @@
+# muse1/alpaca — Stock Bot, Experts + Hedge-Fund Overlay
+# PAPER ONLY. Live trading is ALWAYS blocked in bot.py (--live exits 2).
+name: muse1/alpaca
+# UNVALIDATED: needs an out-of-sample backtest and a paper forward test
+# before any live use. Runs on the EXISTING shared Alpaca paper account
+# (owner 2026-11-08: "Add it to my existing paper account") — positions
+# and P&L mix with Claude's bots in the account totals; muse1's own
+# P&L is tracked in its state.json and run reports. Muse operates it
+# from this VM (2026-11-09: "I want you to take over muse1 install") —
+# Claude's VM copy must NOT be deployed or run, or it double-trades.
+# Version 0.3.0 (2026-11-05, Claude fix list round two): no-target
+# signals submit entry+stop only (never a TP-at-entry bracket); swing
+# uses its own 2R TP (day 2.5R no longer leaks in); Brooks/Dalton submit
+# exactly the target they checked; a failed stop replace re-submits a
+# standalone stop, verifies it, and blocks new trades while any position
+# is unprotected; the duplicate check sees ALL broker positions and
+# adopts unknown ones (VM copy adopts the MSFT short from the broker);
+# VM schedule runs through 15:50 ET so the flatten happens.
+
+paper: true
+allow_live: false
+
+# STRATEGY (frozen 2026-11-05, Claude fix list):
+# min_reward_risk: Brooks range fade and Dalton value entries are refused
+# unless reward / actual-stop-risk >= this. 1.5 is stricter than the
+# locks' own reward>=risk (1.0) because round-trip costs eat the edge
+# at 1.0. See experts.py _rr_ok().
+strategy:
+  min_reward_risk: 1.5
+
+# ROLLOUT: raschke_soup stays log-only (failed backtest, PF 0.216).
+# live: the 13 research sub-engines (2026-11-09, owner override "just do
+# it") — they paper-trade WITHOUT backtests and are judged forward only
+# (per the 2026-11-08 "no backtest on muse1" rule). Each engine is
+# individually toggleable here: remove a name to switch it off.
+# Old experts stay OFF (not in live) — they never passed a test either.
+rollout:
+  # 2026-11-16 (owner): noise_area, holy_grail, williams_oops PAUSED —
+  # moved live -> log_only on their negative Nov 9-16 cumulative records
+  # (noise_area -$56.75 n=6, holy_grail -$10.82 n=2, williams_oops -$6.03
+  # n=2). They still generate and log signals (never trade) so their
+  # optimization variants get a forward shadow read. crabel_nr7 stays
+  # live at the owner's call for its post-repair read.
+  # 2026-11-24 (owner, "Remove the bleeders"): late_day_cont PAUSED —
+  # moved live -> log_only on its cumulative record (n=12, -$129.83,
+  # PF ~0.16 incl. the Nov 24 BRK.B +$107.80 close). Still logs
+  # signals, never trades. crabel_nr7 stays live per the owner's
+  # 2026-11-16 call (post-repair record n=6, -$21.37, small-R exits).
+  # 2026-11-24: eight Velez / Pristine forward-test engines added
+  # log_only (VELEZ_SYSTEMS_SPEC.md, frozen): velez_pbs, velez_cbs,
+  # velez_elephant, velez_180, velez_tails, velez_shakeout,
+  # velez_ma_halt, velez_key_drop. First read >= 20 graded per engine
+  # or 2026-12-19, later of two; pass = PF > 1.0 and avg R > 0;
+  # failure = drop.
+  # 2026-11-24 ~15:56 ET (owner override, "Move all 8 Velez engines
+  # to live paper trading"): all eight moved log_only -> live on the
+  # paper account the same day they were installed, overriding the
+  # spec's log-only forward test; judged forward on real paper fills.
+  # 2026-11-24 (owner, "Retune all"): five Velez v2 stop-floor
+  # shadow engines added log_only (VELEZ_V2_SPEC.md, frozen):
+  # velez2_pbs, velez2_elephant, velez2_180, velez2_tails,
+  # velez2_ma_halt — v1 signals with a 0.25 x ATR(14) minimum stop
+  # distance; log-only, never trade; first read >= 20 graded per
+  # engine or 2026-12-19, later of two; pass = PF > 1.0 and
+  # avg R > 0; failure = drop.
+  # 2026-11-27 ~16:40 ET (owner, explicit in main chat after Ralph's
+  # audit of the relayed handoff): velez_180, velez_ma_halt and
+  # crabel_nr7 moved live -> log_only — an owner OVERRIDE ahead of
+  # their frozen first reads (velez_180 cum n=12, -$352.75;
+  # velez_ma_halt n=10, -$155.99; crabel_nr7 n=10, -$74.01). The
+  # handoff's premises were partly wrong (the four overnight shorts
+  # DO carry broker stops; the four post-close longs never filled)
+  # and its walk-forward backtest rationale conflicts with the
+  # forward-only rule; the owner approved the move with those facts
+  # in front of him. Re-enable bar (owner, via the handoff): 30+
+  # logged signals with a positive average R after costs. Open
+  # positions of these engines (HIMS/META velez_ma_halt, SO
+  # velez_180 shorts) are unaffected: exits, stops and closes are
+  # state-driven, not rollout-gated. Undo: move the three names
+  # back to rollout.live.
+  log_only: [raschke_soup, abcd_flag_tod,
+             noise_area, holy_grail, williams_oops, late_day_cont,
+             velez2_pbs, velez2_elephant, velez2_180, velez2_tails,
+             velez2_ma_halt,
+             velez_180, velez_ma_halt, crabel_nr7]
+  # 2026-11-17 (owner): stage2_rs added live — new bot-native swing
+  # engine (Weinstein Stage 2 + RS + 55-bar breakout), owner-directed,
+  # untested, forward-judged like the research engines below.
+  # 2026-11-21 (owner): orb5 added live — ORB-5 Stocks in Play
+  # day expert (ORB5_STOCKS_IN_PLAY_SPEC.md), owner-directed LIVE
+  # from Mon 2026-11-23, overriding the spec's shadow-first
+  # timetable; forward-judged, control ledger kept (see the orb5
+  # block below).
+  # 2026-11-30 (owner, morning voice call — FAITHFUL SCALP BUILD,
+  # FAITHFUL_SCALP_BUILD_2026-11-30.md): the four original scalp
+  # experts added live. They were in NEITHER rollout list, so every
+  # signal they produced was skipped at the rollout gate ("not in
+  # rollout") — they have not traded under this gate. The owner's new
+  # shape is swing + faithful scalping: these four run their source
+  # designs (buy what they say buy, sell what they say sell). Undo:
+  # remove the four names from live.
+  live: [eod_reversal,
+         gap_and_go, abcd_flag,
+         williams_vol, connors_rsi2, vcp, pairs,
+         stage2_rs,
+         velez_pbs, velez_cbs, velez_elephant,
+         velez_tails, velez_shakeout, velez_key_drop,
+         crabel_idnr4, williams_vbo, lien_zeros, bollinger_squeeze]
+
+# DATA (frozen 2026-11-05, Claude fix list): feed=iex explicitly,
+# start/end bar requests (no bare limit=100), completed bars only.
+data:
+  feed: iex
+  history_days_5min: 20   # 2026-11-09: raised from 5 — noise-area needs 14 prior sessions
+  history_days_daily: 400 # 2026-11-17: raised from 220 — 220 CALENDAR days returned only 152 trading bars (verified 2026-11-17), short of the 200-day indicators the 2026-11-09 raise was for and of stage2_rs's SMA150/RS windows; 400 days returns 275 bars
+  stale_bar_minutes: 30
+
+# Research sub-engines window (owner 2026-11-09: "place them all ...
+# to paper trade at 945 eastern"). Old experts keep their 10:00-15:45
+# window; research engines scan from 09:45 ET. Flat at 15:50 as usual.
+research_window_et: "09:45-15:50"
+
+watchlist:
+  # TOP 3 IN EVERY S&P 500 SECTOR (owner 2026-11-05) — by market cap,
+  # S&P 500 constituents only, as of Nov 4-5, 2026 (stockrow S&P 500 list).
+  # 11 sectors x 3 = 33 stocks, plus SPY (the filter symbol).
+  # Technology: AAPL, NVDA, MSFT
+  # Communication Services: GOOGL, META, NFLX
+  # Consumer Discretionary: AMZN, TSLA, HD
+  # Healthcare: LLY, JNJ, ABBV
+  # Financials: BRK.B, JPM, V
+  # Consumer Staples: WMT, COST, KO
+  # Energy: XOM, CVX, COP
+  # Industrials: GE, CAT, RTX
+  # Materials: LIN, NEM, FCX
+  # Utilities: NEE, SO, DUK
+  # Real Estate: WELL, PLD, EQIX
+  # NOTE: rankings drift — re-check market caps monthly and re-rank.
+  # Dropped from the old 11-name list: QQQ (ETF, not a sector stock),
+  # AMD, AVGO (tech 5th/4th), BA (industrials, ~$140B, not top 3).
+  - SPY
+  - QQQ   # Nasdaq filter symbol (owner 2026-11-18) — NEVER traded;
+          # governs the nasdaq_filter cohort below.
+  - AAPL
+  - NVDA
+  - MSFT
+  - AVGO  # joined 2026-11-18 with the Nasdaq cohort (nasdaq_filter).
+  - GOOGL
+  - META
+  - NFLX
+  - AMZN
+  - TSLA
+  - HD
+  - LLY
+  - JNJ
+  - ABBV
+  - BRK.B
+  - JPM
+  - V
+  - WMT
+  - COST
+  - KO
+  - XOM
+  - CVX
+  - COP
+  - GE
+  - CAT
+  - RTX
+  - LIN
+  - NEM
+  - FCX
+  - NEE
+  - SO
+  - DUK
+  - WELL
+  - PLD
+  - EQIX
+  # MID/SMALL EXPERIMENT (owner 2026-11-11: "add 3 mid caps and 3 small
+  # caps and see if they are more profitable"). Cohort tracked separately
+  # from 2026-11-11 ~12:05 ET; compare their trades/P&L against the 33
+  # large caps above. Caps verified via Finnhub 2026-11-11; all six
+  # verified tradable + shortable + easy-to-borrow on Alpaca paper.
+  # Mid caps: ANF $6.6B, HIMS $5.4B, ACHR $3.7B
+  # Small caps: SG $1.6B, SOUN $1.8B, RXRX $2.3B (small/mid boundary)
+  - ANF
+  - HIMS
+  - ACHR
+  - SG
+  - SOUN
+  - RXRX
+
+# Sector map for portfolio limits (Two Sigma / Citadel exposure control).
+# Keep it coarse: the point is concentration, not a sector model.
+sectors:
+  SPY: index
+  QQQ: index
+  AAPL: tech
+  NVDA: tech
+  MSFT: tech
+  AVGO: tech
+  GOOGL: comm_services
+  META: comm_services
+  NFLX: comm_services
+  AMZN: consumer_disc
+  TSLA: consumer_disc
+  HD: consumer_disc
+  LLY: healthcare
+  JNJ: healthcare
+  ABBV: healthcare
+  BRK.B: financials
+  JPM: financials
+  V: financials
+  WMT: consumer_staples
+  COST: consumer_staples
+  KO: consumer_staples
+  XOM: energy
+  CVX: energy
+  COP: energy
+  GE: industrials
+  CAT: industrials
+  RTX: industrials
+  LIN: materials
+  NEM: materials
+  FCX: materials
+  NEE: utilities
+  SO: utilities
+  DUK: utilities
+  WELL: real_estate
+  PLD: real_estate
+  EQIX: real_estate
+  ANF: consumer_disc
+  HIMS: healthcare
+  ACHR: industrials
+  SG: consumer_disc
+  SOUN: tech
+  RXRX: healthcare
+
+sleeves:
+  scalp:
+    enabled: true
+    timeframe: 5min
+    window_et: "09:30-15:45"   # FAITHFUL SCALP BUILD 2026-11-30 (owner): NO time window on scalps — the four source designs name none; setups are taken whenever they form in the session (was "10:00-15:45", owner 2026-11-05). Flatten at 15:50 below still applies (the designs are flat-at-close).
+    flatten_et: "15:50"        # Claude fix list 2026-11-05: flatten 15:50 ET (was 15:45)
+    intended_hold_minutes: 30  # max hold for scalp (enforced every run)
+    risk_pct: 0.01          # OWNER OVERRIDE 2026-12-03 (voice call): scalp risk raised to 1% of equity per trade (was 0.005 / 0.5% per FAITHFUL SCALP BUILD 2026-11-30). Undo: 0.005.
+    exclude_symbols: [ANF, HIMS, ACHR, SG, SOUN, RXRX]  # FAITHFUL SCALP BUILD 2026-11-30 (owner): scalps trade the large-cap watchlist ONLY — the six mid/small cohort names are excluded from scalp signals (spreads eat scalps). Enforced in bot.py Pass 2 for the scalp sleeve only; other sleeves unchanged.
+    max_open: 10            # owner 2026-11-12: shared day/scalp open cap is 10 (enforced via risk.max_open_day_scalp)
+    experts: [crabel_idnr4, williams_vbo, lien_zeros, bollinger_squeeze]
+  day:
+    enabled: true
+    timeframe: 5min
+    window_et: "10:00-15:45"   # owner 2026-11-05: was 09:45-15:45, now 10:00-15:45 ET
+    flatten_et: "15:50"        # Claude fix list 2026-11-05: flatten 15:50 ET (was 15:45)
+    risk_pct: 0.0005        # FAITHFUL SCALP BUILD 2026-11-30 (owner): day sleeve WOUND DOWN — "reduce their total equity to like 0.05%" implemented as risk per trade 0.05% of equity (was 0.005 / 0.5%). Sleeve stays ENABLED so open positions are managed normally. Undo: 0.005.
+    max_open: 10            # owner 2026-11-12: up to 10 open at once (enforced via risk.max_open_day_scalp)
+    max_new_per_day: 100000 # owner 2026-11-12: no per-day count limit (see risk.max_new_day_per_day)
+    experts: [lien_fader, raschke_soup, faith_turtle, ponsi_trend, brooks_range_fade, dalton_value]
+  swing:
+    enabled: true
+    timeframe: daily
+    risk_pct: 0.01          # OWNER OVERRIDE 2026-12-03 (voice call): swing risk raised to 1% of equity per trade (was 0.005 / 0.5%). Undo: 0.005.
+    max_open: 5
+    max_hold_days: 10       # Claude fix list 2026-11-05: swing safety cap (carryover still applies within it)
+    take_profit_r: 2.0      # approved Top-Down-style 2R TP for swing only
+    stop_atr: 1.0           # EMA20 - 1 ATR (long) / EMA20 + 1 ATR (short)
+    experts: [faith_turtle, ponsi_trend, raschke_soup, dalton_value]
+    # CARRYOVER (owner 2026-11-05): swing trades can carry to the next
+    # day if warranted. No day-end flatten for swing. A swing carries
+    # while price is still on the right side of EMA20 and it has not
+    # hit its stop or its 2R TP; it exits on stop, TP, EMA20 break, or
+    # signal decay. See bot.py swing_should_carry().
+
+# SIZING — available equity (owner 2026-11-05): sizing must consider
+# the TOTAL AVAILABLE equity before sizing a trade, not the full account
+# equity as if nothing were already committed. Available equity =
+# account equity − notional already committed to open positions
+# (positions opened in this scan + real broker positions when keys are
+# present). Both the risk dollars (equity × risk_pct) and the 25%
+# notional cap are computed on AVAILABLE equity, so each new trade gets
+# smaller as the book fills. See bot.py available_equity().
+risk:
+  daily_loss_cap_pct: 0.04  # OWNER OVERRIDE 2026-12-03 (voice call): daily loss cap raised to 4% — no new trades after this (was 0.02 / 2%). Undo: 0.02.
+  max_open_day_scalp: 10    # owner 2026-11-12: allow up to 10 open at once (was 8)
+  max_open_swing: 5
+  max_open_total: 10        # hard total cap across all sleeves: 10 open at once (owner 2026-11-12, was 8)
+  max_new_day_per_day: 100000  # owner 2026-11-12: NO per-day trade-count limit — only the open-at-once caps bind (risk.py checks >=, so 0 would block everything; a large number is the off switch)
+  max_per_sector: 3         # owner 2026-11-18: up to 3 open in one sector (was 2)
+  max_notional_pct: 0.25    # no single position > 25% of equity (stress cap)
+  max_net_exposure_pct: 0.60  # D.E. Shaw-style: net long-minus-short exposure cap
+
+# Hedge-fund overlay (hedge_fund_overlay.py) — principles only, no invented fund rules.
+hedge_fund_overlay:
+  vol_scaled_sizing: true   # Man AHL: size = fixed dollar risk / ATR stop distance
+  no_fixed_1r_tp: true      # Man AHL/AQR: no fixed 1R TP; use 2.5-3R or no-TP + breakeven after +1R
+  take_profit_r_day: 2.5    # day/scalp target when a fixed TP is used at all
+  breakeven_after_r: 1.0
+  time_exit_bars: 12        # signal-decay exit: no progress past +0.5R in 12 x 5-min bars
+  disaster_stop_atr: 2.0    # wide disaster stop under every time/signal-decay exit
+  costs_bps_per_side: 3     # model costs before trading (AQR: net costs in research)
+  sec_fee_bps: 0.1
+
+# TREND-DAY ROOM (owner-directed 2026-11-17, UNTESTED, forward-judged):
+# on a confirmed SPY trend day (the spy_filter vs_open computation below
+# reads beyond the ±0.15% flat band), the trend-family engines listed
+# here, when trading WITH the trend, get their stop distance multiplied
+# by `multiplier`. A position's trailing-stop distance in bot.py is
+# 0.5 x its stop distance (one_r), so the trail widens by the same
+# factor and trend trades can run more. Sizing is fixed-fractional
+# (shares = risk dollars / stop distance — hedge_fund_overlay
+# vol_scaled_size), so the wider stop shrinks the share count and the
+# dollar risk per trade stays constant. Flat-band days, unlisted
+# engines, and counter-direction signals are untouched.
+# Undo: enabled: false.
+trend_day_room:
+  enabled: true
+  multiplier: 1.5
+  engines: [abcd_flag, late_day_cont, gap_and_go, williams_vol, crabel_nr7, vcp]
+
+# LIEN_ZEROS STOP FLOOR (owner-directed 2026-11-30, "analyze losers
+# and fix"; tweak-directive change for the day): the Lien Double Zeros
+# design stop is 0.75 x the 5-min ATR — measured on the morning of
+# 2026-11-30 at a median 0.088 x DAILY ATR across 39 graded closes
+# (41 closes, 29% wins, PF 0.71 overall / 0.65 on longs, avg R -0.30):
+# the stop sits inside one bar's noise and trades shake out at -1R
+# before the bounce can work. Floor the stop distance at atr_mult x
+# daily ATR(14) through the prior close — the same 0.25 floor rule the
+# owner approved for velez_pbs on 2026-11-26, referenced to the daily
+# ATR. Entry design untouched; sizing divides risk dollars by the
+# floored distance, so dollar risk per trade is unchanged and the 2R
+# target resolves off the floored stop. Fails OFF on unusable daily
+# bars. Judged forward from the 2026-11-30 midday deployment; undo:
+# enabled: false.
+lien_zeros_stop_floor:
+  enabled: true
+  atr_mult: 0.25
+  engines: [lien_zeros]
+
+# BOLLINGER_SQUEEZE EXIT VARIANT (2026-12-02, owner: "optimize all
+# experts based on our searched knowledge"). John Carter, *Mastering
+# the Trade* — the TTM Squeeze is the same Bollinger-inside-Keltner
+# volatility-compression setup as this engine's, from a second book;
+# Carter's exit for it: exit after two consecutive bars of declining
+# momentum, or when momentum crosses zero (TTM momentum histogram).
+# mode:
+#   carter_momentum — Carter's momentum-fade exit governs (built
+#     2026-12-02 in bot.bollinger_squeeze_carter_exit_close); the
+#     2-ATR design trail does NOT run. The signal's initial 2-ATR
+#     broker stop is unchanged — no stop is ever removed.
+#   atr_trail_2 — the pre-2026-12-02 behaviour, preserved in full:
+#     the design's 2-ATR trail (peak -/+ 2 x the signal-time
+#     ATR(14) stored as design_atr; stair fallback when absent).
+# Undo: set mode to atr_trail_2. This variant voids
+# bollinger_squeeze's frozen first-read clock for its pre-variant
+# form (the clock was already voided once by the 2026-11-30
+# faithful-exits build).
+bollinger_squeeze_exit:
+  mode: carter_momentum
+
+# SPY-FLIP EXIT (OWNER OVERRIDE 2026-12-02, the owner's words
+# "Add it was live" + his approval of the exact rule shape;
+# SPY_FLIP_EXIT_SPEC.md). LIVE intraday exit for DAY and SCALP
+# positions only (swing and pairs legs excluded): on bot runs
+# landing on a completed 15-minute bar boundary (:00/:15/:30/:45
+# ET), if SPY's day return (session open to last completed bar
+# close) has flipped against a position past the band — SPY day
+# <= -band_pct against a LONG, >= +band_pct against a SHORT,
+# edge inclusive — the position closes at market through the
+# flatten's close path, logged with reason spy_flip_exit and the
+# SPY day % at trigger. Fails OPEN on unusable SPY bars (loud
+# note, no closes). Every other filter on the bot is an entry
+# filter; this is the first rule that manages open day/scalp
+# positions against the index. Untested, no backtest,
+# forward-judged from Thu 2026-12-03. Undo: enabled: false.
+spy_flip_exit:
+  enabled: true
+  band_pct: 0.15
+
+# REGIME BRAIN — LIVE GATE (OWNER OVERRIDE 2026-12-09, the
+# owner's words "go ahead and put it onto affect" [put it into
+# effect]; REGIME_BRAIN_SPEC.md). The frozen spec's Phase 1 was a
+# 20-trading-day shadow read BEFORE any live use; the owner
+# overrode that wait the same day the shadow was built — this
+# live gating is judged forward from Thu 2026-12-10, with the
+# shadow still running in parallel on its own state/ledger. On
+# bot runs landing on a completed 15-minute bar boundary, the
+# brain classifies the regime (TREND_UP / TREND_DOWN / RANGE /
+# WHIPSAW / SHOCK) from SPY/QQQ/sector-breadth/watchlist-breadth
+# readings and sets ONE posture for the whole run; off-boundary
+# runs reuse the last persisted posture
+# (regime_brain_live_state.json). RESTRICT-ONLY: the posture only
+# narrows what the other filters already allow — WHIPSAW/SHOCK
+# block all new entries, trend states allow only the trend's
+# side, RANGE allows only spy_filter.range_experts with swing
+# entries off, and a disarmed posture (RANGE/WHIPSAW) suppresses
+# the spy_flip_exit for that run. Existing positions are never
+# touched by the gate: stops, targets, momentum exits and the
+# flatten run exactly as before. Sizing, caps and stop distances
+# are never changed by the brain. FAILS OPEN on any evaluation
+# error or unusable SPY bars (loud note; the run proceeds on the
+# static config exactly as before). Undo: enabled: false.
+regime_brain:
+  enabled: true
+
+# DISPATCHER BRAIN (OWNER ORDER 2026-12-10, voice call; design:
+# ~/workspace/dispatcher-brain/DISPATCHER_BRAIN_DESIGN_2026-12-10.md).
+# The brain's state now also DEPLOYS experts: an expert not in the
+# state's state_map list does not trade that cycle; a deployed
+# expert still passes the brain posture veto (sleeve/side/token)
+# and works exactly as designed — the dispatcher never touches
+# entries, exits, sizing or stops. always_deployed keeps the
+# two-sided designs' existing exemptions in any entries-allowed
+# state (the WHIPSAW/SHOCK posture lock still binds them).
+# FAILS OPEN: no brain posture, or a state missing from the map,
+# means every expert is eligible exactly as before. Judged
+# forward from 2026-12-10 (owner override of shadow-first).
+# Undo: enabled: false (regime brain veto behaves exactly as
+# it did on 2026-12-09/10).
+dispatcher:
+  enabled: true
+  always_deployed: [pairs, orb5]
+  state_map:
+    TREND_UP: [gap_and_go, abcd_flag, williams_vol, vcp, pairs, stage2_rs, velez_pbs, velez_cbs, velez_elephant, velez_tails, velez_shakeout, velez_key_drop, crabel_idnr4, williams_vbo, bollinger_squeeze]
+    TREND_DOWN: [gap_and_go, abcd_flag, williams_vol, vcp, pairs, stage2_rs, velez_pbs, velez_cbs, velez_elephant, velez_tails, velez_shakeout, velez_key_drop, crabel_idnr4, williams_vbo, bollinger_squeeze]
+    RANGE: [lien_zeros, eod_reversal, connors_rsi2]
+    WHIPSAW: []
+    SHOCK: []
+
+# PAIRS STOP-OUT COOLDOWN (owner repair 2026-12-03, ordered with
+# "Repair the losses" after the Day 18 loss analysis): a pairs leg
+# closed by its broker stop may not be re-entered in the same name
+# during the same session. Day 18 evidence: the NFLX pairs leg
+# stopped out at the 09:45 run on 2026-12-03 (-$211.80 — the whole
+# day's loss) and the pairs engine re-entered NFLX long at the
+# 15:55 run the same evening. reconcile_state records the stop-out
+# in state (symbol + session date); the pairs entry path skips a
+# new entry in that symbol for the rest of that session only — the
+# name is eligible again next session. Entry layer only: stops,
+# targets, sizing and caps untouched, no other engine affected,
+# and positions already open are never touched by the gate. Fails
+# OPEN on unreadable cooldown state (loud note). Undo:
+# enabled: false.
+pairs_stopout_cooldown:
+  enabled: true
+
+# BAD-DAY THROTTLE / HOT-STREAK BOOST (owner-directed 2026-11-17,
+# UNTESTED, forward-judged): per engine, per trading day, judged on
+# that engine's own closes so far today (state day_closes, recorded by
+# reconcile_state in close order; a loss is a close with realized
+# pnl < 0, a win is pnl > 0, and a pnl >= 0 close resets the loss
+# streak just as a pnl <= 0 close resets the win streak). An engine
+# on a bad day gets its risk dollars stepped down before sizing; an
+# engine on a hot streak gets them stepped up. Throttle: tier 1 after
+# 2 consecutive losses, tier 2 at 3 losses within the last 5 closes.
+# Boost (the mirror): tier 1 after 2 consecutive wins, tier 2 at 3
+# wins within the last 5 closes. If ANY throttle tier qualifies it
+# applies and the boost does not. The multiplier feeds sizing only
+# (qty = risk dollars x mult / stop distance, composing with
+# trend_day_room's widened stop); the hard rails — the 25% notional
+# cap inside sizing, the daily loss cap, the max-open caps — are
+# untouched and still fence every trade, boosted ones included.
+# Undo: enabled: false.
+bad_day_throttle:
+  enabled: true
+  tier1_risk_mult: 0.5    # after 2 consecutive losses
+  tier2_risk_mult: 0.25   # at 3 losses within the last 5 closes
+  boost_tier1_risk_mult: 1.5   # after 2 consecutive wins
+  boost_tier2_risk_mult: 2.0   # at 3 wins within the last 5 closes
+
+# STAGE-2 RELATIVE-STRENGTH SWING ENGINE (owner-directed 2026-11-17,
+# UNTESTED owner-override class, forward-judged — same class as the
+# v0.4.0 research engines): LONG-ONLY, daily bars, swing sleeve, one
+# signal per symbol per day via the existing swing dedupe
+# (swing_signals_seen). Weinstein Stage Analysis + relative strength
+# + Book A Donchian geometry; ALL five gates must pass on the last
+# completed daily bar:
+#   1. close > SMA(150), and SMA(150) rising vs 10 bars ago,
+#   2. SPY close > SPY SMA(150) (benchmark in its own Stage 2),
+#   3. the stock's 126-bar return strictly beats SPY's 126-bar return,
+#   4. close above the highest high of the prior 55 bars (Book A),
+#   5. signal-bar volume >= 1.5x the prior-50-bar average volume.
+# Stop distance = 2.0 x ATR(14) (experts.atr — simple TR mean, the
+# codebase's ATR); the unified loop's vol-scaled sizing, SPY filter,
+# news gate, streak sizing and caps apply unchanged. Exits are the
+# swing sleeve's existing ones (2R TP, EMA20 break, 10-day max hold)
+# — a Donchian 20-day-low exit is the possible follow-up variant and
+# is deliberately NOT built in v1. NOT added to
+# trend_day_room.engines: that rule is an intraday day-sleeve rule;
+# swing room is a separate question.
+# Undo: enabled: false.
+stage2_rs:
+  enabled: true
+  sma_len: 150
+  sma_rise_lookback: 10
+  rs_len: 126
+  breakout_len: 55
+  vol_sma_len: 50
+  vol_mult: 1.5
+  atr_len: 14
+  atr_mult: 2.0
+
+# ORB-5 STOCKS IN PLAY (owner-directed 2026-11-21, LIVE on paper
+# from Mon 2026-11-23 — the owner's explicit override of the
+# frozen spec's shadow-first timetable; spec:
+# ORB5_STOCKS_IN_PLAY_SPEC.md, amendment 2026-11-21). Bot-native
+# DAY-sleeve expert implementing Zarattini, Barbon & Aziz (2024):
+# the 5-minute Opening Range Breakout restricted to the day's
+# top Stocks in Play by opening relative volume. Frozen rules:
+#   universe: Alpaca screener most-actives (by volume) + movers
+#     plus the watchlist; RelVol = today's first-5-minute volume
+#     / 14-day average of first-5-minute volume; top 10 by RelVol.
+#   direction: the 09:30 candle's own color (green long, red
+#     short) — market-neutral by construction.
+#   entry: first completed 5-min bar after 09:35 closing beyond
+#     the OR boundary in that direction (runs start 09:45 ET).
+#   stop: 0.1 x ATR(14) on daily bars. NO profit target (OTO
+#     entry+stop only), NO trailing stop, NO breakeven move, NO
+#     signal-decay exit — exits are the stop leg or the 15:50
+#     day flatten. One entry per stock per day.
+#   EXEMPT from the SPY/QQQ direction filter, and NOT in the
+#     engine lists of sector_filter, trend_strength_sizing,
+#     sr_angle_gate, sr_zone_live or trend_day_room, so none of
+#     them touch it. The earnings blackout never applies (it
+#     flattens intraday; not an overnight engine). Sizing is the
+#     day sleeve's fixed 0.5% on the stop distance; all hard
+#     rails (25% notional cap, max open, sector cap, daily loss
+#     gate) apply unchanged. Every signal (taken or blocked) and
+#     exit is written to orb5_shadow_ledger.jsonl as the spec's
+#     control record. Undo: enabled: false (and remove orb5 from
+#     rollout.live).
+orb5:
+  # 2026-11-24 (owner, "Remove the bleeders"): DISABLED after its
+  # first two live trades (VALE -$59.88, ANF -$117.15, both Nov 24
+  # stop-outs), ahead of the spec's first read (>=30 graded or
+  # 2026-12-19). Owner override; undo: enabled: true and re-add
+  # orb5 to rollout.live.
+  enabled: false
+  top_n: 10
+  relvol_days: 14
+  atr_len: 14
+  stop_atr_mult: 0.1
+  pool_most_actives_top: 50
+  pool_movers_top: 25
+
+# SPY filter — ON by owner override 2026-11-05 ("Add the rule that if
+# snp is up or down"). Rule: SPY up = longs only, SPY down = shorts only.
+# Mode vs_open (this bot's rule): SPY's last close vs today's open
+# (5-min sleeves: today's first 5-min open; swing: last daily bar's open).
+# If SPY is flat / exactly at open, both sides allowed.
+# WARNING: both SPY ideas failed pre-registered tests on the OTHER sleeves
+# on 2026-11-05 (SMA20 regime: Trend PF 0.40 -> 0.33, Top-Down 1.51 -> 1.46;
+# SPY vs today's open: Trend halves 0.32/0.55 -> 0.51/0.36, reclaim/band
+# worse). This new bot is UNVALIDATED — this filter has NOT been proven
+# here either. It is on because the owner asked for it, not because it
+# passed a test. Undo: enabled: false.
+spy_filter:
+  enabled: true
+  filter_symbols: [QQQ]  # extra never-traded filter symbols —
+                         # tradeable_symbols() excludes these too
+                         # (QQQ is the nasdaq_filter symbol, below).
+  symbol: SPY     # filter symbol — NEVER traded. 2026-11-09 the bot
+                  # traded SPY itself (day LONG x5 via crabel_nr7) because
+                  # SPY sits in the watchlist; tradeable_symbols() in
+                  # bot.py now excludes this symbol (and any in
+                  # filter_symbols) from every trading scan.
+  mode: vs_open   # vs_open | sma20_regime
+  # FLAT rule (owner 2026-11-05: "How about flat were range trade or scalp"):
+  # SPY flat = |last close - today's open| / open < flat_threshold_pct.
+  # When flat, there is no trend to follow, so:
+  #   - trend + breakout experts OFF (ponsi_trend, faith_turtle,
+  #     raschke_soup, bollinger_squeeze, crabel_idnr4, williams_vbo)
+  #   - range experts ONLY (lien_fader, brooks_range_fade, dalton_value,
+  #     lien_zeros)
+  #   - scalp sleeve preferred, day sleeve range-only, swing sleeve OFF
+  #     (swing is a trend sleeve; no trend swing on a flat day)
+  # This is a NEW rule on this unvalidated bot — it has not been backtested.
+  flat_threshold_pct: 0.15
+  flat_mode: range_scalp
+  range_experts: [lien_fader, brooks_range_fade, dalton_value, lien_zeros,
+                  eod_reversal, reversal_15m, williams_oops, connors_rsi2]
+
+# NASDAQ filter (owner-directed 2026-11-18): the cohort below is
+# governed by QQQ (vs_open, same flat rule as spy_filter) INSTEAD of
+# SPY — motivated by split-tape days like 2026-11-18, when QQQ was up
+# on the day while SPY was down and the bot's two stop-outs (META,
+# GOOGL) were Nasdaq names shorted under the SPY read. QQQ is a filter
+# symbol only, never traded (see spy_filter.filter_symbols). In flat
+# mode the cohort reuses spy_filter.range_experts. If QQQ bars are
+# unusable in a run, the cohort falls back to the SPY filter for that
+# run (loud note logged). UNTESTED on this bot, forward-judged like
+# the SPY filter itself. Undo: enabled: false.
+nasdaq_filter:
+  enabled: true   # owner 2026-11-18: the Nasdaq cohort below follows QQQ
+                  # instead of SPY. Untested, forward-judged.
+                  # Undo: enabled: false.
+  symbol: QQQ
+  mode: vs_open
+  flat_threshold_pct: 0.15
+  flat_mode: range_scalp
+  cohort: [AAPL, MSFT, NVDA, AMZN, META, GOOGL, AVGO, TSLA, COST, NFLX]
+
+# NEWS direction gate (owner 2026-11-09: "Let them all follow snp 500
+# filters and news far as short or long trading"). One Alpaca News call
+# per run for the whole watchlist, last 48h. Per symbol, sentiment
+# (headline lexicon — Alpaca news carries no sentiment score) > +0.15
+# means longs only, < -0.15 means shorts only, else both. Feed failure
+# fails OPEN (no restriction, note logged) — a dead feed never blocks
+# trading. UNTESTED on this bot: the Nov 7 news-dip backtests found a
+# news trigger subtracted edge on the other sleeves. This gate is on
+# because the owner asked for it, not because it passed a test.
+# Undo: enabled: false.
+news_filter:
+  enabled: true
+  lookback_hours: 48
+  pos_threshold: 0.15
+  neg_threshold: -0.15
+  fail_open: true
+
+# EARNINGS BLACKOUT (owner-directed 2026-11-18): block NEW entries
+# that would be held overnight when the symbol has a scheduled
+# earnings report in the danger window — earnings date == today
+# (reports after today's close) or earnings date == the next
+# trading day (reports before that open). Directed after the
+# 2026-11-17 late_day_cont NVDA short was entered at 15:30 ET hours
+# before NVDA reported that evening (its broker stop filled before
+# the close, so no harm that time; the owner wants the next such
+# entry blocked outright). Applies to the no_flatten day engines
+# listed below (late_day_cont, eod_reversal) and to ALL swing-sleeve
+# entries. Intraday entries that flatten at 15:50 are NOT blocked.
+# The headline news gate above cannot catch this — a scheduled
+# earnings date is not negative news; before this block the bot had
+# NO earnings-calendar check anywhere. Data: Alpha Vantage
+# EARNINGS_CALENDAR (key in ~/workspace/.credentials/
+# alpha_vantage.env, never committed), cached to
+# earnings_calendar_cache.csv in this folder, refreshed at most
+# once per calendar day. FAILS OPEN on any fetch/parse failure
+# (note logged loudly) — the same convention as the news gate.
+# Every block is logged with symbol, engine, and earnings date.
+# Undo: enabled: false.
+earnings_blackout:
+  enabled: true
+  overnight_engines: [late_day_cont, eod_reversal]
+
+# SR ANGLE OVERLAY v1 (owner-directed 2026-11-17, frozen spec:
+# SR_ANGLE_OVERLAY_SPEC.md). LOG-ONLY shadow grader run by the
+# standalone sr_angle_overlay.py — bot.py never reads this block and
+# the overlay never places, blocks, or modifies an order. It grades
+# every live trend-family signal (50-bar pivot S/R map, 20-bar
+# EMA/ATR angle, pullback entry at the level, mirrored exits) into
+# sr_angle_shadow_ledger.jsonl during the owner-set shadow window
+# Wed 2026-11-18 09:30 ET through Tue 2026-11-24 16:00 ET; the runner
+# self-gates to that window. Undo: enabled: false.
+sr_angle_overlay:
+  enabled: true
+
+# SR ANGLE GATE — the Doorman's angle half, promoted LIVE by the
+# owner 2026-11-18 (mid-window owner override; see the promotion
+# addendum in SR_ANGLE_OVERLAY_SPEC.md). A listed trend engine in
+# the day/scalp sleeve (5-min bars) may NOT enter when the 20-bar
+# EMA angle — (EMA20[now] - EMA20[10 bars ago]) / ATR(14), the
+# frozen overlay's math, unchanged — is FLAT or points against the
+# trade (long needs UP >= +0.5, short needs DOWN <= -0.5). The
+# zone/pullback half of the overlay stays shadow-only above.
+# FAILS OPEN on unusable bars (note logged loudly). Every block is
+# appended to sr_angle_gate_blocks.jsonl with the exact would-be
+# trade parameters, and the shadow grader scores those blocked
+# trades hypothetically through the Nov 24 first read, so the
+# gate itself stays judged. Undo: enabled: false.
+sr_angle_gate:
+  enabled: false
+  engines: [abcd_flag, williams_vol, late_day_cont, gap_and_go, crabel_nr7, vcp]
+  sleeves: [day, scalp]
+
+# SR zone live — the Doorman's pivot-zone entries + Recycle
+# re-entries, promoted LIVE by the owner 2026-11-18 (evening voice
+# call: "go live tomorrow") for the Thu 2026-11-19 session. Owner
+# override of the frozen specs' promotion-after-first-read rule,
+# same class as the sr_angle_gate promotion above. PAPER ONLY,
+# forward-judged. For the listed engines in the listed sleeves, a
+# qualified signal ARMS a zone setup from the frozen pivot-zone math
+# (SR_ANGLE_OVERLAY_SPEC.md: 50-bar pivot map, entry at the near
+# edge, stop 0.25 x ATR beyond the far edge, TP at the nearest
+# opposing level else the signal's TP multiple on zone R) instead of
+# entering at market; a later completed 5-min bar trading through
+# the near edge triggers the entry, sized on the zone stop
+# distance at the sleeve's risk_pct. After a live zone trade exits,
+# the symbol stays armed for Recycle re-entries the rest of the day
+# (SR_ANGLE_REENTRY_SPEC.md: fresh zone + angle each bar, angle must
+# agree, max 3 entries per symbol per day, flat before re-entry,
+# nothing overnight). A zone never touched = no trade. Live zone
+# events are appended to sr_zone_live_events.jsonl. The shadow
+# graders and their ledgers are untouched and keep running.
+# Undo: enabled: false restores immediate market entries exactly.
+sr_zone_live:
+  enabled: true
+  recycle_enabled: true
+  engines: [abcd_flag, williams_vol, late_day_cont, gap_and_go, crabel_nr7, vcp]
+  sleeves: [day, scalp]
+
+# TREND-STRENGTH SIZING (owner-directed 2026-11-19, LIVE the same
+# morning — voice call ~09:03 CT: "the stronger the trend let's
+# increase our equity so maybe up to 5%... if it's a weak trend
+# we'll go lower maybe like 0.05%... Alright add that. Let it
+# go."). Owner override of the frozen TREND_STRENGTH_SCORE_SPEC
+# timetable (shadow read tonight, yay/nay tomorrow) — same class
+# as the sr_angle_gate and sr_zone_live promotions. PAPER ONLY,
+# UNTESTED, forward-judged. Spec: TREND_STRENGTH_SIZING_SPEC.md.
+# For the six trend engines in the day/scalp sleeves, the base
+# risk % at sizing time comes from the frozen Trend Strength
+# Score ladder below instead of the sleeve's fixed risk_pct. The
+# score is computed fresh at sizing time from the run's current
+# 5-min bars by the shadow scorer's own compute_score, aligned to
+# the trade's side. The bad_day_throttle / hot-streak multiplier
+# still applies on top of the ladder value; the final risk % is
+# capped at max_risk_pct. Zone entries under sr_zone_live size at
+# entry time on the zone stop, with a fresh score at that moment.
+# If the score cannot be computed (no bars, stale bars, scorer
+# failure, no usable components), sizing FAILS LOUD in the run
+# report and falls back to the sleeve's fixed risk_pct — never
+# silently at a ladder value. Every in-scope decision is logged
+# to trend_strength_sizing_log.jsonl. The 25% notional cap, the
+# sector cap, the position caps and the 2% daily-loss entry gate
+# are unchanged (note: the loss gate gates NEW entries — a single
+# 5% trade stopping out is -5% on the day by itself).
+# Undo: enabled: false restores the fixed sizing exactly.
+trend_strength_sizing:
+  enabled: true
+  engines: [abcd_flag, williams_vol, late_day_cont, gap_and_go, crabel_nr7, vcp]
+  sleeves: [day, scalp]
+  # Frozen ladder: [minimum score, risk fraction of available
+  # equity], first match wins. 0-2 -> 0.05%, 3-4 -> 0.25%,
+  # 5-6 -> 0.5%, 7-8 -> 1.0%, 9 -> 2.5%, 10 -> 5.0%.
+  ladder: [[10, 0.05], [9, 0.025], [7, 0.01], [5, 0.005], [3, 0.0025], [0, 0.0005]]
+  max_risk_pct: 0.05   # final risk fraction cap after the streak multiplier
+
+# SECTOR MATCH FILTER (owner-directed 2026-11-19, owner-override
+# class, UNTESTED, forward-judged — no backtest; owner's rule: "if
+# the sector and spy match then trade"). For the six trend engines
+# in the day/scalp sleeves ONLY: a trade may proceed only when the
+# stock's SECTOR ETF direction (vs its open, the same spy_side /
+# spy_flat_pct math and the same ±0.15% flat band as the SPY/QQQ
+# filters) is the SAME non-flat side as the effective index
+# direction — SPY, or QQQ for the nasdaq_filter cohort (the
+# existing _effective_filter read governs). A sector/index
+# mismatch blocks, and a FLAT sector blocks while the index is
+# directional; when the effective index itself is flat, range-mode
+# behavior already governs and this check adds nothing. Stricter
+# than a sector override: disagreement means sit out entirely —
+# the sector never grants a trade against the index. FAILS OPEN
+# (Nasdaq-filter precedent): unusable sector ETF bars skip the
+# check (globally if no ETF reads, per-sector otherwise) with a
+# loud run note; a symbol whose config sector label has no ETF
+# mapping below is skipped per symbol with a loud note. The swing
+# sleeve, stage2_rs, range/scalp-mode experts, the SR angle gate,
+# sr_zone_live, trend-strength sizing, caps and exits are
+# untouched. Undo: enabled: false restores prior behavior exactly.
+sector_filter:
+  enabled: true
+  mode: match
+  flat_threshold_pct: 0.15
+  engines: [abcd_flag, williams_vol, late_day_cont, gap_and_go, crabel_nr7, vcp]
+  sleeves: [day, scalp]
+  # Sector label (config `sectors` map) -> sector ETF. Every
+  # tradeable symbol's label is covered; SPY/QQQ carry the label
+  # "index" and are never traded, so they need no entry here.
+  etf_map:
+    tech: XLK
+    financials: XLF
+    energy: XLE
+    healthcare: XLV
+    industrials: XLI
+    consumer_staples: XLP
+    consumer_disc: XLY
+    utilities: XLU
+    materials: XLB
+    real_estate: XLRE
+    comm_services: XLC
+
+# TREND CONFIRM — LIVE ENTRY GATE (owner-directed 2026-11-25,
+# "Make it live"; owner-override class, UNTESTED, forward-judged
+# — no backtest; TREND_CONFIRM_LIVE_SPEC.md). Promotes the
+# same-day log-only TREND_CONFIRM shadow to a live gate (the
+# shadow's cron is disabled; it is superseded). For the six
+# trend engines in the day/scalp sleeves ONLY: a signal that has
+# passed EVERY existing gate (SPY/QQQ, sector match, news,
+# earnings, RS, sizing, caps, angle gate) does NOT enter on its
+# signal bar — it ARMS in trend_confirm_live_state.json with the
+# signal bar's high/low, the exact stop the bracket would have
+# used, the target as the signal defined it (explicit price, or
+# tp_r for recomputation), and the risk % sizing assigned. On
+# later runs the arm CONFIRMS only when a completed 5-min bar
+# closes above the signal bar's high (long) / below its low
+# (short): sizing is recomputed off that close vs the frozen
+# stop through the normal helpers (25% notional cap, sector
+# cap, open caps, daily-loss gate all re-applied) and the normal
+# market bracket is submitted. A bar trading through the frozen
+# stop first kills the arm; arms expire at window_end unentered,
+# never carry overnight, and drop if the symbol is held. The
+# arm point sits BEFORE sr_zone_live arming, so an in-scope
+# signal arms here and does not also arm a zone setup while this
+# gate is on. Velez engines, non-listed engines, swing, exits
+# and every other gate are untouched. Missing bars keep the arm
+# (never enter unconfirmed); a corrupt arms file fails the gate
+# OPEN for that run, loudly. Undo: enabled: false restores the
+# prior entry behavior (and zone arming) exactly.
+trend_confirm_live:
+  enabled: true
+  # 2026-12-01 daily weak-performer tweak (ONE change, williams_vbo only):
+  # williams_vbo added — its volatility-breakout entries kept dying at the
+  # stop on the signal bar in a flat index (Dec 1: 5 closes, 2W/3L, -$38.74,
+  # PF 0.17; cumulative 10 closes, -$68.61). A vbo signal now ARMS and enters
+  # only on a later 5-min close through the signal bar's extreme, same as the
+  # six trend engines. Backup config.yaml.bak-20261201-vbo-trendconfirm.
+  # Undo: remove williams_vbo from this list. This tweak voids williams_vbo's
+  # frozen first-read clock (2026-11-29 directive).
+  engines: [abcd_flag, williams_vol, late_day_cont, gap_and_go, crabel_nr7, vcp, williams_vbo]
+  window_end: "15:45"
+  state_file: trend_confirm_live_state.json
